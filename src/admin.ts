@@ -47,7 +47,7 @@ export async function integrations(ctx: Ctx) {
   const g = !!c.google.oauth?.refreshToken;
   add('gmail', 'Gmail', c.gmail.enabled, c.gmail.enabled ? g : null, !c.gmail.enabled ? 'Off' : g ? 'Polling every minute' : 'Enabled but Google OAuth is incomplete');
   { const cs = contactsStatus(ctx); const on = c.contacts.enabled && g;
-    add('contacts', 'Google Contacts (names)', on, on ? cs.status === 'ok' : null, !c.contacts.enabled ? 'Off' : !g ? 'Needs your Google account' : cs.status === 'ok' ? `${cs.count} contacts loaded` : cs.status === 'needs-reconnect' ? 'Reconnect your Google account to allow contacts' : cs.status === 'never' ? 'Loading soon' : cs.status); }
+    add('contacts', 'Google Contacts (names)', on, on ? cs.status === 'ok' : null, !c.contacts.enabled ? 'Off' : !g ? 'Needs your Google account' : cs.status === 'ok' ? `${cs.count} contacts loaded` : cs.status === 'needs-reconnect' ? 'Reconnect your Google account to allow contacts' : cs.status === 'api-disabled' ? 'Enable the Google People API in your Google Cloud project' : cs.status === 'never' ? 'Loading soon' : cs.status); }
   add('chat', 'Google Chat bot', !!c.chat.pubsubSubscription, c.chat.pubsubSubscription ? !!c.google.serviceAccountFile : null, c.chat.pubsubSubscription ? (c.google.serviceAccountFile ? 'Listening' : 'Needs a service account file') : 'Not configured');
   add('drive', 'Google Drive index', c.driveFolderIds.length > 0, c.driveFolderIds.length ? g : null, c.driveFolderIds.length ? `${c.driveFolderIds.length} folder(s)` : 'Not configured');
   add('ntfy', 'Phone push (ntfy)', !!c.ntfy, null, c.ntfy ? `${c.ntfy.url} / ${c.ntfy.topic}` : 'Not configured');

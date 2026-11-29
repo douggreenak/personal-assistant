@@ -53,8 +53,13 @@ export async function syncContacts(ctx: Ctx, user: TokenSource, fetchImpl: typeo
   let people: Person[];
   try { people = await fetchAll(user, `${PEOPLE}/people/me/connections?personFields=names,nicknames,phoneNumbers,emailAddresses&pageSize=1000`, 'connections', fetchImpl); }
   catch (e) {
-    const status = (e as { status?: number }).status;
-    kvSet(ctx.db, 'contacts.status', status === 403 || status === 401 ? 'needs-reconnect' : 'error: ' + (e as Error).message.slice(0, 120));
+    const status = (e as { status?: number }).status; const msg = (e as Error).message;
+    if (status === 403 && /SERVICE_DISABLED|has not been used|is disabled/.test(msg)) {   // the permission is fine; the People API itself is switched off in the Google Cloud project
+      const project = /project[= ](\d{6,})/.exec(msg)?.[1];
+      kvSet(ctx.db, 'contacts.status', 'api-disabled');
+      throw new Error(`The Google People API is switched off in your Google Cloud project${project ? ` (${project})` : ''}: enable it at https://console.developers.google.com/apis/api/people.googleapis.com/overview${project ? `?project=${project}` : ''}, then wait a minute.`);
+    }
+    kvSet(ctx.db, 'contacts.status', status === 403 || status === 401 ? 'needs-reconnect' : 'error: ' + msg.slice(0, 120));
     throw status === 403 || status === 401 ? new Error('Google Contacts is not allowed yet: reconnect your Google account on the Connect page to grant contacts access.') : e;
   }
   const others = await fetchAll(user, `${PEOPLE}/otherContacts?readMask=names,phoneNumbers,emailAddresses&pageSize=1000`, 'otherContacts', fetchImpl).catch(() => [] as Person[]);   // people you have only corresponded with; optional

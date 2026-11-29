@@ -58,3 +58,10 @@ test('contacts: without the Contacts permission the sync says what to do, and no
   await syncContacts(ctx, user, fetcher());
   assert.match(await tool.run(st, { query: 'sam' }) as string, /Sam Carter: \(907\) 555-0123/);
 });
+
+test('contacts: a switched-off People API is reported as that, not as a missing permission', async () => {
+  const { ctx } = makeCtx([]);
+  const off = (async () => new Response(JSON.stringify({ error: { message: 'People API has not been used in project 664686187564 before or it is disabled.', details: [{ reason: 'SERVICE_DISABLED' }] } }), { status: 403 })) as unknown as typeof fetch;
+  await assert.rejects(() => syncContacts(ctx, user, off), /People API is switched off[\s\S]*664686187564/);
+  assert.equal(contactsStatus(ctx).status, 'api-disabled');
+});

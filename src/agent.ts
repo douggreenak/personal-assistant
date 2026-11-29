@@ -233,6 +233,7 @@ export const TOOLS: Tool[] = [
     run(s, a) {
       const q = str(a.query, 80); if (!q) return 'Give a name, number or e-mail address.';
       const st = contactsStatus(s.ctx); if (st.status === 'needs-reconnect') return 'Google Contacts is not connected yet: the owner needs to reconnect their Google account (Connect page) to allow it.';
+      if (st.status === 'api-disabled') return 'Google Contacts is not working yet: the People API has to be enabled in the Google Cloud project.';
       if (st.status === 'never') return 'Contacts have not been loaded yet.';
       const hits = searchContacts(s.ctx, q); return hits.length ? hits.map((h) => `${h.name}: ${h.handles.join(', ')}`).join('\n') : `No contact matches "${q}".`;
     },
