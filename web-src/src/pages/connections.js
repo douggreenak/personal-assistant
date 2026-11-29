@@ -41,8 +41,9 @@ export function connectGoogleDialog() {
 
 /** The built-in connections: everything about reaching an outside service lives here, not in Settings. */
 const CONNECTIONS = [
-  { id: 'google', name: 'Your Google account', ic: 'mail', what: 'Sign in once so the assistant can read your Gmail, Drive and Chat.' },
+  { id: 'google', name: 'Your Google account', ic: 'mail', what: 'Sign in once so the assistant can read your Gmail, Drive, Chat and Contacts.' },
   { id: 'gmail', name: 'Gmail', ic: 'mail', what: 'Reads your mail so it can find things to track.' },
+  { id: 'contacts', name: 'Google Contacts (names)', ic: 'person', what: 'Shows a contact\'s name instead of a bare phone number. If it says to reconnect, use Connect again under Your Google account once.' },
   { id: 'chat', name: 'Google Chat bot', ic: 'chat', what: 'Lets you message the assistant from Google Chat.' },
   { id: 'drive', name: 'Google Drive index', ic: 'folder', what: 'Indexes chosen Drive folders so questions can use them.' },
   { id: 'canopy', name: 'Canopy', ic: 'public', what: 'Your school planner: classes, assignments and grades.' },
@@ -59,7 +60,7 @@ async function editDialog(conn, done) {
   const extras = [];
   if (conn.id === 'google') {
     const tokenSet = !!mine.find((d) => d.key === 'GOOGLE_REFRESH_TOKEN')?.isSet; const idSet = !!mine.find((d) => d.key === 'GOOGLE_CLIENT_ID')?.value && !!mine.find((d) => d.key === 'GOOGLE_CLIENT_SECRET')?.isSet;
-    extras.push(h('div', { class: 'card flat' }, h('div', { class: 't' }, tokenSet ? 'Connected' : 'Not connected yet'), h('p', { class: 'muted' }, tokenSet ? 'Gmail, Drive and Chat reading use this account.' : 'Save the OAuth client ID and secret below first, then connect.'),
+    extras.push(h('div', { class: 'card flat' }, h('div', { class: 't' }, tokenSet ? 'Connected' : 'Not connected yet'), h('p', { class: 'muted' }, tokenSet ? 'Gmail, Drive, Chat and Contacts reading use this account.' : 'Save the OAuth client ID and secret below first, then connect.'),
       h('md-filled-tonal-button', { disabled: !idSet || undefined, onclick: () => { close(); connectGoogleDialog(); } }, icon('link'), tokenSet ? 'Connect again' : 'Connect Google account')));
   }
   if (conn.id === 'chat') {

@@ -65,7 +65,7 @@ export const SETTINGS: SettingDef[] = [
 ];
 // Where each setting belongs. Settings about reaching an outside service live on the Connect page; the rest stay in Settings, and the ones almost nobody changes are "advanced".
 const CONNECTION: Record<string, string> = {
-  GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'google', GOOGLE_REFRESH_TOKEN: 'google', GMAIL_ENABLED: 'gmail', GMAIL_SKIP_BULK: 'gmail', CONTACTS_ENABLED: 'google',
+  GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'google', GOOGLE_REFRESH_TOKEN: 'google', GMAIL_ENABLED: 'gmail', GMAIL_SKIP_BULK: 'gmail', CONTACTS_ENABLED: 'contacts',
   GOOGLE_SERVICE_ACCOUNT_FILE: 'chat', CHAT_PUBSUB_SUBSCRIPTION: 'chat', CHAT_NOTIFY_SPACE: 'chat', CHAT_ALLOWED_USERS: 'chat', CHAT_READ_SPACES: 'chat', DRIVE_FOLDER_IDS: 'drive',
   CANOPY_URL: 'canopy', CANOPY_READ_TOKEN: 'canopy', CANOPY_WRITE_TOKEN: 'canopy', CANOPY_GRADE_DROP_PCT: 'canopy', NTFY_URL: 'ntfy', NTFY_TOPIC: 'ntfy',
   INDEX_PATHS: 'files', TRANSCRIBE_URL: 'whisper', GITHUB_REPO: 'github', GITHUB_TOKEN: 'github',
