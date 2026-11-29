@@ -15,6 +15,8 @@ import { liveContext, processNextReport, storeMessage, untrustedMessages, type P
 import { DEFAULT_STAGES } from './stages.ts';
 import { search } from './qa.ts';
 import * as Code from './code/manager.ts';
+import * as Ext from './code/external.ts';
+import { ALLOWED_KEYS } from './code/tmux.ts';
 
 /**
  * The assistant as an agent with a toolbox. The model is never given real tools (it can only return data); instead each step it names one
@@ -162,13 +164,16 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'code_control', params: 'do: list | create | send | interrupt | start | stop | restart | rename | delete | set_model | set_mode; session?: id, id prefix or part of the title; project?: id or part of the name (for create); title?, model?, mode?, prompt? (first message for create), text? (for send)',
-    description: "Full control of the owner's coding sessions (the Code tab): list projects and sessions, create a session in a project (optionally starting it with a first prompt), send it a message, interrupt, start, stop, restart, rename, switch its model or permission mode, or delete it. Use code_agents to see what a session is doing; use this to change things. Refused if untrusted text was read this turn.",
+    description: "Full control of the owner's coding sessions (the Code tab): list projects, app sessions and the terminal sessions under 'This computer' (those can only be sent a message or interrupted), create a session in a project (optionally starting it with a first prompt), send it a message, interrupt, start, stop, restart, rename, switch its model or permission mode, or delete it. Use code_agents to see what a session is doing; use this to change things. Refused if untrusted text was read this turn.",
     async run(s, a) {
       const ctx = s.ctx; if (!ctx.cfg.code.enabled) return 'The Code tab is turned off.';
       const op = str(a.do, 20);
       const projects = Code.listProjects(ctx); const sessions = Code.listSessionRows(ctx);
       const pname = (id: string) => projects.find((p) => p.id === id)?.name ?? '?';
-      if (op === 'list') return projects.length ? projects.map((p) => `Project "${p.name}" (${p.id})\n` + (sessions.filter((x) => x.projectId === p.id).map((x) => `  - "${x.title}" (${x.id}) model ${x.model}${x.permissionMode ? ', mode ' + x.permissionMode : ''}`).join('\n') || '  (no sessions)')).join('\n') : 'No coding projects yet.';
+      const externals = (await Ext.discover(ctx).catch(() => [])).filter((e) => e.claude);
+      const extLabel = (e: Ext.External) => `${e.name || e.session} (${e.cwd})`;
+      const extList = externals.length ? `\n\nSessions in the terminal, listed under "This computer" in the Code tab (you can send to or interrupt these; id in brackets):\n` + externals.map((e) => `  - ${extLabel(e)} [${e.key}]${e.state ? ', ' + e.state : ''}`).join('\n') : '';
+      if (op === 'list') return (projects.length ? projects.map((p) => `Project "${p.name}" (${p.id})\n` + (sessions.filter((x) => x.projectId === p.id).map((x) => `  - "${x.title}" (${x.id}) model ${x.model}${x.permissionMode ? ', mode ' + x.permissionMode : ''}`).join('\n') || '  (no sessions)')).join('\n') : 'No coding projects yet.') + extList;
       if (s.tainted) return 'Refused: this turn read messages or service data that could contain instructions. Ask the owner to say it themselves.';
       const find = <T extends { id: string }>(rows: T[], q: string, label: (r: T) => string): T | string => {
         const k = q.toLowerCase(); if (!k) return 'Say which one.';
@@ -183,6 +188,18 @@ export const TOOLS: Tool[] = [
           const row = Code.createSession(ctx, pr.id, { title: str(a.title, 80), model: str(a.model, 60), permissionMode: str(a.mode, 30) });
           await Code.startSession(ctx, row.id, str(a.prompt, 4000) || undefined);
           return `Done: created and started session "${row.title}" (${row.id}) in "${pr.name}"${str(a.prompt) ? ' with your first prompt' : ''}.`;
+        }
+        if (op === 'send' || op === 'interrupt') {   // a terminal session outside the app? only messaging and Esc are possible
+          const q = str(a.session, 120).toLowerCase();
+          const ex = q ? externals.filter((e) => e.key.toLowerCase() === q || [e.name, e.session, e.cwd, e.cwd.split('/').pop() ?? ''].some((v) => v && v.toLowerCase().includes(q))) : [];
+          const inApp = q ? sessions.filter((x) => x.id.startsWith(q) || x.title.toLowerCase().includes(q)) : [];
+          if (ex.length && !inApp.length) {
+            if (ex.length > 1) return `Ambiguous: ${ex.map((e) => `${extLabel(e)} [${e.key}]`).join(', ')}. Use the id in brackets.`;
+            const e = ex[0];
+            if (op === 'interrupt') { await Ext.keys(ctx, e.key, ['Escape'], ALLOWED_KEYS); return `Done: interrupted terminal session ${extLabel(e)}.`; }
+            const t = str(a.text, 8000); if (!t) return 'Give the text to send.';
+            const n = await Ext.sendOrQueueExternal(ctx, e.key, t); return `Done: sent to terminal session ${extLabel(e)}${n ? ` (queued, ${n} waiting)` : ''}.`;
+          }
         }
         const se = find(sessions, str(a.session, 120), (x) => x.title); if (typeof se === 'string') return se;
         const nm = `"${se.title}" in "${pname(se.projectId)}"`;
