@@ -33,6 +33,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'GOOGLE_CLIENT_SECRET', label: 'OAuth client secret', group: 'Google', type: 'secret' },
   { key: 'GOOGLE_REFRESH_TOKEN', label: 'OAuth refresh token', group: 'Google', type: 'secret', help: 'Use “Connect Google account” above (or `npm run google-auth` in a terminal).' },
   { key: 'GMAIL_ENABLED', label: 'Read Gmail', group: 'Google', type: 'bool' },
+  { key: 'CONTACTS_ENABLED', label: 'Use Google Contacts for names', group: 'Google', type: 'bool', default: '1', help: 'Shows a contact\'s name instead of a bare phone number. Needs the Contacts permission: reconnect your Google account once.' },
   { key: 'GMAIL_SKIP_BULK', label: 'Skip bulk mail', group: 'Google', type: 'bool', default: '1', help: 'Ignore newsletters and promotions.' },
   { key: 'GOOGLE_SERVICE_ACCOUNT_FILE', label: 'Service account file', group: 'Google', type: 'text', help: 'Upload one on the Connect page, or enter a path inside the container.' },
   { key: 'CHAT_PUBSUB_SUBSCRIPTION', label: 'Chat Pub/Sub subscription', group: 'Google', type: 'text' },
@@ -64,7 +65,7 @@ export const SETTINGS: SettingDef[] = [
 ];
 // Where each setting belongs. Settings about reaching an outside service live on the Connect page; the rest stay in Settings, and the ones almost nobody changes are "advanced".
 const CONNECTION: Record<string, string> = {
-  GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'google', GOOGLE_REFRESH_TOKEN: 'google', GMAIL_ENABLED: 'gmail', GMAIL_SKIP_BULK: 'gmail',
+  GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'google', GOOGLE_REFRESH_TOKEN: 'google', GMAIL_ENABLED: 'gmail', GMAIL_SKIP_BULK: 'gmail', CONTACTS_ENABLED: 'google',
   GOOGLE_SERVICE_ACCOUNT_FILE: 'chat', CHAT_PUBSUB_SUBSCRIPTION: 'chat', CHAT_NOTIFY_SPACE: 'chat', CHAT_ALLOWED_USERS: 'chat', CHAT_READ_SPACES: 'chat', DRIVE_FOLDER_IDS: 'drive',
   CANOPY_URL: 'canopy', CANOPY_READ_TOKEN: 'canopy', CANOPY_WRITE_TOKEN: 'canopy', CANOPY_GRADE_DROP_PCT: 'canopy', NTFY_URL: 'ntfy', NTFY_TOPIC: 'ntfy',
   INDEX_PATHS: 'files', TRANSCRIBE_URL: 'whisper', GITHUB_REPO: 'github', GITHUB_TOKEN: 'github',

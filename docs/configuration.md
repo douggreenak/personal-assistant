@@ -48,6 +48,7 @@ Built in — nothing to configure. Tickets are stored in `data/tickets.db`.
 | `CHAT_ALLOWED_USERS` | Comma-separated emails (or `users/…` ids) allowed to command the bot. **Empty means nobody.** |
 | `CHAT_NOTIFY_SPACE` | Optional `spaces/…` to send notifications to before the bot has learned your DM space. |
 | `CHAT_READ_SPACES` | `1` to also read your own conversations in Chat spaces as input. The first `CHAT_ALLOWED_USERS` entry must then be your `users/…` id so your own messages are recognised. |
+| `CONTACTS_ENABLED` | `1` | Show Google Contacts names instead of bare phone numbers (needs the Contacts permission; see Google setup). |
 | `GMAIL_ENABLED` | `1` to poll Gmail. |
 | `GMAIL_SKIP_BULK` | default on; `0` to also process bulk/list mail. |
 | `DRIVE_FOLDER_IDS` | Comma-separated Drive folder ids to index for questions. |

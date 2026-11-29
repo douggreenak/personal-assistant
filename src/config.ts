@@ -10,6 +10,8 @@ export interface Config {
   chat: { pubsubSubscription?: string; notifySpace?: string; allowedUsers: string[]; readUserSpaces: boolean };
   ntfy: { url: string; topic: string } | null;
   gmail: { enabled: boolean; skipBulk: boolean };
+  /** Show names from Google Contacts instead of raw phone numbers. */
+  contacts: { enabled: boolean };
   transcribeUrl: string | null;                          // OpenAI-compatible /v1/audio/transcriptions endpoint
   indexPaths: string[]; driveFolderIds: string[]; backup: { auto: boolean; hour: number; keep: number };
   code: { enabled: boolean; root: string; maxSessions: number; allowBypass: boolean; resumeOnBoot: boolean; claudeBin: string; tmuxBin: string; socket: string; configDir: string; globalConfig: string; claudeEnv: Record<string, string> };
@@ -39,6 +41,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     chat: { pubsubSubscription: env.CHAT_PUBSUB_SUBSCRIPTION, notifySpace: env.CHAT_NOTIFY_SPACE, allowedUsers: list(env.CHAT_ALLOWED_USERS), readUserSpaces: env.CHAT_READ_SPACES === '1' },
     ntfy: env.NTFY_URL ? { url: env.NTFY_URL.replace(/\/$/, ''), topic: env.NTFY_TOPIC ?? 'assistant' } : null,
     gmail: { enabled: env.GMAIL_ENABLED === '1', skipBulk: env.GMAIL_SKIP_BULK !== '0' },
+    contacts: { enabled: env.CONTACTS_ENABLED !== '0' },
     transcribeUrl: env.TRANSCRIBE_URL ?? null,
     indexPaths: list(env.INDEX_PATHS), driveFolderIds: list(env.DRIVE_FOLDER_IDS),
     code: { enabled: env.CODE_ENABLED !== '0', root: env.CODE_ROOT ?? (existsSync('/workspace') ? '/workspace' : `${dataDir}/workspace`), maxSessions: Math.min(30, Math.max(1, Math.trunc(Number(env.CODE_MAX_SESSIONS ?? 8)) || 8)), allowBypass: env.CODE_ALLOW_BYPASS !== '0', resumeOnBoot: env.CODE_RESUME_ON_BOOT !== '0',

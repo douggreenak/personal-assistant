@@ -15,6 +15,7 @@ import { liveContext, processNextReport, storeMessage, untrustedMessages, type P
 import { DEFAULT_STAGES } from './stages.ts';
 import { search } from './qa.ts';
 import * as Code from './code/manager.ts';
+import { searchContacts, contactsStatus } from './google/contacts.ts';
 import * as Ext from './code/external.ts';
 import { ALLOWED_KEYS } from './code/tmux.ts';
 
@@ -224,6 +225,16 @@ export const TOOLS: Tool[] = [
           default: return 'do must be list, create_project, create, send, interrupt, start, stop, restart, rename, delete, set_model or set_mode.';
         }
       } catch (e) { return `Not done yet: ${(e as Error).message}`; }
+    },
+  },
+  {
+    name: 'contacts', params: 'query: a name, phone number or e-mail address',
+    description: "Look up a person in the owner's Google Contacts: find a phone number or e-mail by name, or a name by number. Messages already show contact names where known.",
+    run(s, a) {
+      const q = str(a.query, 80); if (!q) return 'Give a name, number or e-mail address.';
+      const st = contactsStatus(s.ctx); if (st.status === 'needs-reconnect') return 'Google Contacts is not connected yet: the owner needs to reconnect their Google account (Connect page) to allow it.';
+      if (st.status === 'never') return 'Contacts have not been loaded yet.';
+      const hits = searchContacts(s.ctx, q); return hits.length ? hits.map((h) => `${h.name}: ${h.handles.join(', ')}`).join('\n') : `No contact matches "${q}".`;
     },
   },
   {

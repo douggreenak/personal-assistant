@@ -1,5 +1,6 @@
 import { sameRequest } from './calls.ts';
 import { exchangeText } from './router.ts';
+import { labelFor, looksLikeHandle } from './google/contacts.ts';
 import { prepareImages, toLlmImages, MAX_IMAGES, MAX_INBOUND_IMAGES } from './images.ts';
 import type { Ctx } from './ctx.ts';
 import { nowIso } from './db.ts';
@@ -21,7 +22,10 @@ export interface MessageRow { id: number; source: string; sourceId: string; send
 export function storeMessage(ctx: Ctx, m: InboundMessage): number | null {
   const body = (m.body ?? '').trim();
   if (!body) return null;
-  const sent = m.sender === 'me' || m.fromOwner === true; const counterpart = (m.counterpart ?? (sent ? '' : m.sender ?? '')).slice(0, 200);
+  const sent = m.sender === 'me' || m.fromOwner === true;
+  const named = (v: string | undefined): string => (v && looksLikeHandle(v) ? labelFor(ctx, v) : v ?? '');   // a bare number or address becomes "Name (number)" when it is in Google Contacts
+  m = { ...m, sender: m.sender === 'me' ? 'me' : named(m.sender), counterpart: m.counterpart === undefined ? undefined : named(m.counterpart) };
+  const counterpart = (m.counterpart ?? (sent ? '' : m.sender ?? '')).slice(0, 200);
   const thread = (m.thread ?? `${m.source}:${counterpart || m.subject || ''}`).slice(0, 300);   // no better key: group by source and the other person
   const r = ctx.db.prepare('INSERT OR IGNORE INTO messages (source, source_id, sender, subject, body, received_at, thread, counterpart) VALUES (?,?,?,?,?,?,?,?)')
     .run(m.source, m.sourceId, m.sender ?? '', m.subject ?? '', body, m.receivedAt ?? nowIso(), thread, counterpart);

@@ -14,6 +14,7 @@ import { CanopyClient } from './backends/canopy.ts';
 import { ServiceAccount, UserOAuth } from './google/auth.ts';
 import { pollGmail } from './google/gmail.ts';
 import { ChatBot, pollChatSpaces } from './google/chat.ts';
+import { syncContacts } from './google/contacts.ts';
 import { indexDrive } from './google/drive.ts';
 import { indexPaths } from './index/indexer.ts';
 import { announcePending } from './approvals.ts';
@@ -71,6 +72,7 @@ every('backup', 5 * 60_000, () => nightlyBackupTick(ctx), true);
 void bootResume(ctx).then((n) => n && console.log(`[code] resumed ${n} session(s)`)).catch((e) => console.error('[code]', (e as Error).message))
   .then(() => { const n = restoreManagedQueues(ctx) + restoreExternalQueues(ctx); if (n) console.log(`[code] restored ${n} queued message(s)`); });   // after the sessions are back up
 if (cfg.canopy) every('canopy', 15 * 60_000, () => canopySync(ctx));
+if (cfg.contacts.enabled && user) every('contacts', 6 * 3600_000, () => syncContacts(ctx, user).then((r) => console.log(`[contacts] ${r.contacts} contacts, ${r.relabeled} messages relabeled`)));
 if (cfg.gmail.enabled && user) every('gmail', 60_000, () => pollGmail(ctx, user));
 if (cfg.chat.readUserSpaces && user) every('chat-read', 90_000, () => pollChatSpaces(ctx, user));
 if (cfg.indexPaths.length) every('index', 30 * 60_000, () => indexPaths(db, cfg.indexPaths));

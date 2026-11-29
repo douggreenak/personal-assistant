@@ -108,6 +108,8 @@ CREATE TABLE credentials (
 );
 CREATE TABLE credential_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, agent TEXT NOT NULL, action TEXT NOT NULL, name TEXT NOT NULL);   -- who saved / read / deleted what; never the value
 CREATE INDEX credential_log_name ON credential_log(name, id);
+`, `
+CREATE TABLE contacts (key TEXT PRIMARY KEY, name TEXT NOT NULL, raw TEXT NOT NULL DEFAULT '');   -- Google Contacts: 'p:<last 10 digits>' or 'e:<email>' -> display name
 `];
 
 export function openDb(path: string): Db {

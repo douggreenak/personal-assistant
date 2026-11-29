@@ -24,7 +24,15 @@ You'll create **one Google Cloud project** and use it two ways:
    npm run google-auth
    ```
    Open the URL it prints in any browser, approve, and when the browser lands on a page that fails to load (`localhost:1`), copy that **whole address-bar URL** back into the terminal. It prints `GOOGLE_REFRESH_TOKEN=…` — add it to `.env`.
-   Scopes requested: Gmail read-only, Drive read-only, Chat messages read-only, Chat spaces read-only. Nothing can send, edit or delete.
+   Scopes requested: Gmail read-only, Drive read-only, Chat messages read-only, Chat spaces read-only, Contacts read-only. Nothing can send, edit or delete.
+
+## Contacts (names instead of phone numbers)
+Texts arrive as bare phone numbers. With **Google Contacts** the assistant shows `Sam Carter (+1 907 555 0123)` instead, in what it reads, in search and in the Messages list.
+1. Enable the **People API** in the Cloud project (APIs & Services → Library → *Google People API*).
+2. **Reconnect your Google account** once (Connect page, or `npm run google-auth`) so the new *Contacts* permission (read-only) is granted. Until then the Connect page shows "Reconnect your Google account to allow contacts" and everything else keeps working.
+3. That is all: contacts are copied every 6 hours (saved contacts, plus the people you have only corresponded with), and stored messages are relabeled when the copy refreshes. Numbers match whatever the formatting (`+1`, dashes, spaces). Turn it off with `CONTACTS_ENABLED=0`.
+
+The assistant can also look people up for you ("what's Sam's number?").
 
 ## Gmail
 Set `GMAIL_ENABLED=1`.
