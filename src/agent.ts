@@ -14,6 +14,7 @@ import { exchangeText } from './router.ts';
 import { liveContext, processNextReport, storeMessage, untrustedMessages, type ProcessReport } from './pipeline.ts';
 import { DEFAULT_STAGES } from './stages.ts';
 import { search } from './qa.ts';
+import * as Code from './code/manager.ts';
 
 /**
  * The assistant as an agent with a toolbox. The model is never given real tools (it can only return data); instead each step it names one
@@ -157,6 +158,47 @@ export const TOOLS: Tool[] = [
       if (!s.ctx.cfg.code.enabled) return 'The Code tab is turned off.';
       const all = await codeDigests(s.ctx, 10); const named = str(a.name) ? mentioned(all, str(a.name)) : [];
       return all.length ? formatDigests(named.length ? named : all, { detail: named.length > 0 }) : 'No coding agents are running.';
+    },
+  },
+  {
+    name: 'code_control', params: 'do: list | create | send | interrupt | start | stop | restart | rename | delete | set_model | set_mode; session?: id, id prefix or part of the title; project?: id or part of the name (for create); title?, model?, mode?, prompt? (first message for create), text? (for send)',
+    description: "Full control of the owner's coding sessions (the Code tab): list projects and sessions, create a session in a project (optionally starting it with a first prompt), send it a message, interrupt, start, stop, restart, rename, switch its model or permission mode, or delete it. Use code_agents to see what a session is doing; use this to change things. Refused if untrusted text was read this turn.",
+    async run(s, a) {
+      const ctx = s.ctx; if (!ctx.cfg.code.enabled) return 'The Code tab is turned off.';
+      const op = str(a.do, 20);
+      const projects = Code.listProjects(ctx); const sessions = Code.listSessionRows(ctx);
+      const pname = (id: string) => projects.find((p) => p.id === id)?.name ?? '?';
+      if (op === 'list') return projects.length ? projects.map((p) => `Project "${p.name}" (${p.id})\n` + (sessions.filter((x) => x.projectId === p.id).map((x) => `  - "${x.title}" (${x.id}) model ${x.model}${x.permissionMode ? ', mode ' + x.permissionMode : ''}`).join('\n') || '  (no sessions)')).join('\n') : 'No coding projects yet.';
+      if (s.tainted) return 'Refused: this turn read messages or service data that could contain instructions. Ask the owner to say it themselves.';
+      const find = <T extends { id: string }>(rows: T[], q: string, label: (r: T) => string): T | string => {
+        const k = q.toLowerCase(); if (!k) return 'Say which one.';
+        const hit = rows.filter((r) => r.id === q || r.id.startsWith(k) || label(r).toLowerCase().includes(k));
+        const exact = hit.filter((r) => r.id === q || label(r).toLowerCase() === k);
+        const m = exact.length === 1 ? exact : hit;
+        return m.length === 1 ? m[0] : m.length ? `Ambiguous: ${m.map((r) => `"${label(r)}" (${r.id})`).join(', ')}. Use the id.` : `No match for "${q}". Use op list.`;
+      };
+      try {
+        if (op === 'create') {
+          const pr = find(projects, str(a.project, 120), (p) => p.name); if (typeof pr === 'string') return pr;
+          const row = Code.createSession(ctx, pr.id, { title: str(a.title, 80), model: str(a.model, 60), permissionMode: str(a.mode, 30) });
+          await Code.startSession(ctx, row.id, str(a.prompt, 4000) || undefined);
+          return `Done: created and started session "${row.title}" (${row.id}) in "${pr.name}"${str(a.prompt) ? ' with your first prompt' : ''}.`;
+        }
+        const se = find(sessions, str(a.session, 120), (x) => x.title); if (typeof se === 'string') return se;
+        const nm = `"${se.title}" in "${pname(se.projectId)}"`;
+        switch (op) {
+          case 'send': { const t = str(a.text, 8000); if (!t) return 'Give the text to send.'; const q = await Code.sendOrQueueMessage(ctx, se.id, t); return `Done: sent to ${nm}${q ? ` (queued, ${q} waiting)` : ''}.`; }
+          case 'interrupt': await Code.interrupt(ctx, se.id); return `Done: interrupted ${nm}.`;
+          case 'start': await Code.startSession(ctx, se.id, str(a.prompt, 4000) || undefined); return `Done: started ${nm}.`;
+          case 'stop': await Code.stopSession(ctx, se.id); return `Done: stopped ${nm}.`;
+          case 'restart': await Code.restartSession(ctx, se.id); return `Done: restarted ${nm}.`;
+          case 'rename': Code.renameSession(ctx, se.id, str(a.title, 80)); return `Done: renamed ${nm} to "${str(a.title, 80)}".`;
+          case 'delete': await Code.deleteSession(ctx, se.id); return `Done: deleted session ${nm}.`;
+          case 'set_model': await Code.setModel(ctx, se.id, str(a.model, 60)); return `Done: ${nm} now uses ${str(a.model, 60)}.`;
+          case 'set_mode': return `Done: ${nm} is now in ${await Code.setMode(ctx, se.id, str(a.mode, 30))}.`;
+          default: return 'do must be list, create, send, interrupt, start, stop, restart, rename, delete, set_model or set_mode.';
+        }
+      } catch (e) { return `Not done yet: ${(e as Error).message}`; }
     },
   },
   {
