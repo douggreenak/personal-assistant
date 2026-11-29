@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Ctx } from '../ctx.ts';
 import { makeTmux } from './tmux.ts';
@@ -57,6 +57,10 @@ function screenScore(file: string, screenText: string): number {
   } catch { /* unreadable: scores 0 */ }
   return score;
 }
+/** True when the file's first few records are the /clear command (how Claude Code begins the conversation that replaces a cleared one). */
+function startsWithClear(file: string): boolean {
+  try { const fd = openSync(file, 'r'); try { const b = Buffer.alloc(8192); const n = readSync(fd, b, 0, 8192, 0); return b.toString('utf8', 0, n).split('\n').slice(0, 8).some((l) => l.includes('<command-name>/clear</command-name>')); } finally { closeSync(fd); } } catch { return false; }
+}
 const chosen = new Map<string, string>();   // pane key → the conversation file it was last matched to
 /** The conversation file a pane is showing. Several conversations can live in one folder (other terminals, background jobs), so the newest file is
  *  often the wrong one; match by what is on the pane's screen instead, and stick with the match while it still shows (so the chat does not flip around). */
@@ -69,6 +73,11 @@ export function pickTranscript(ctx: Ctx, key: string, cwd: string, screen?: stri
   if (screen === undefined) return have ?? cands[0];
   const text = norm(screen);
   if (have && screenScore(have, text) > 0) return have;               // still matches what is on screen: stay put
+  if (have) {   // /clear starts a brand-new conversation file that says nothing yet, so the screen cannot match it: follow it when it is newer, unclaimed, and begins with /clear
+    const taken = new Set([...chosen].filter(([k]) => k !== key).map(([, f]) => f)); const mt = (f: string) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
+    const fresh = cands.filter((f) => f !== have && !taken.has(f) && mt(f) > mt(have) && startsWithClear(f)).sort((a, b) => mt(b) - mt(a))[0];
+    if (fresh) { chosen.set(key, fresh); return fresh; }
+  }
   let best = cands[0], top = 0;
   for (const f of cands) { const sc = f === have ? 0 : screenScore(f, text); if (sc > top) { top = sc; best = f; } }
   const pick = top > 0 ? best : (have ?? cands[0]);

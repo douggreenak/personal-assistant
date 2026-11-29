@@ -144,6 +144,10 @@ export function scanUsage(file: string, tz = 'UTC'): { rows: UsageRow[]; lastCon
   const byMsg = new Map<string, { day: string; model: string; u: Usage }>(); let lastContext = 0, lastModel = '';
   let text = ''; try { text = readFileUtf8(file); } catch { return { rows: [], lastContext: 0, lastModel: '' }; }
   for (const line of text.split('\n')) {
+    if (line.includes('"compact_boundary"')) {   // /compact (or auto-compact): the context is now the summary, not the last big reply; the next reply measures it exactly
+      try { const e = JSON.parse(line); if (e.subtype === 'compact_boundary') lastContext = Number(e.compactMetadata?.postTokens ?? 0) || 0; } catch { /* skip */ }
+      continue;
+    }
     if (!line.includes('"usage"')) continue;
     try { const e = JSON.parse(line); if (e.type !== 'assistant' || e.isSidechain) continue; const u = usageOf(e.message?.usage); if (!u) continue;
       const key = String(e.message?.id ?? e.uuid); const model = String(e.message?.model ?? '');
