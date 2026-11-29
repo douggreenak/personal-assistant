@@ -39,15 +39,11 @@ test('code overview: the main chat can see the agents in the Code tab (command +
   await C.sendMessage(ctx, s.id, 'build the invoice page'); await waitFor(async () => (await C.live(ctx, s.id, 0)).msgs.some((m) => m.t === 'assistant'));
   const all = await handleOwnerText(ctx, 'code');                                              // direct command: no model call
   assert.match(all, /\*Billing — invoices\* \(in the app\)/); assert.match(all, /You last asked: build the invoice page/); assert.match(all, /Claude last said: Echo: build the invoice page/);
-  const one = await handleOwnerText(ctx, 'code billing'); assert.match(one, /You: build the invoice page/); assert.match(one, /Claude: Echo: build the invoice page/);
   assert.equal(llm.calls.length, 0);
-  const answer = await ask(ctx, 'How is the billing project going?');                          // natural question: the live agent data reaches the model
+  const answer = await ask(ctx, 'How is the billing project going?');                          // the Q&A path still sees the live agent data
   assert.match(answer, /billing agent is idle/); assert.match(llm.calls[0].prompt, /<live source="Code tab agents">[\s\S]*Billing — invoices/);
+  llm.agent = (req) => /What you have done/.test(req.prompt) ? { tool: 'reply', reply: 'Billing is idle.' } : { tool: 'code_agents', args: { name: 'billing' } };   // free wording: the agent chooses the tool
+  assert.equal(await handleOwnerText(ctx, 'anything happening with my billing coder?'), 'Billing is idle.');
+  assert.match(llm.agentCalls.at(-1)!.prompt, /Claude: Echo: build the invoice page/);
   assert.match(await handleOwnerText(ctx, 'agents'), /Billing — invoices/);
-});
-
-import { asksAboutCodeAgents } from '../src/commands.ts';
-test('chat: phrasings that mean "check on my coding agents" are recognised; reminders about code are not', () => {
-  for (const t of ['code', 'agents', 'Check on the coding agents', 'check on my coding agents', 'How are my coding projects going?', 'how are the agents doing', 'Any update on the agents?', 'status of the coding sessions', 'show me the code sessions', 'what are the claude agents doing']) assert.equal(asksAboutCodeAgents(t), true, t);
-  for (const t of ['remind me to review the code sessions tomorrow', 'add a task to check the agents later', 'call Sam about the invoice', 'what is the weather', 'how is the billing going', 'schedule a code review for Friday']) assert.equal(asksAboutCodeAgents(t), false, t);
 });

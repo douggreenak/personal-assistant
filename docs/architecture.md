@@ -26,6 +26,21 @@ Every source (voice, texts, Gmail, Chat, connectors, your own typing) is reduced
 8. **Apply** (`applyAction`) or **queue an approval** (`src/approvals.ts`). A backend failure parks the action in the approval queue instead of losing it.
 9. **Announce**: non-chat sources send "Done: …" to Chat; chat replies include the summary directly.
 
+## The chat agent (`src/agent.ts`)
+What you type in chat (or Google Chat, or the web UI) is **not** matched against phrasings. Only whole-message exact commands (`open`, `approve 3`, `ack ID`, `snooze ID 2h`, `help`, `connector ...`) are handled instantly without a model. Everything else goes to an agent loop: each step the model names one **tool** and its arguments, the assistant runs it and feeds the result back, and the model decides the next step until it replies. The model still never gets real tools; it only returns JSON.
+
+| Tool | What it does |
+|---|---|
+| `search`, `recent_messages` | keyword search and latest messages (texts, mail, chat, voice, files) |
+| `list_items`, `get_item` | tickets, reminders, tasks and their history |
+| `track` | the capture engine above: create/update items, run connected-service actions (asks first) |
+| `change_item`, `snooze_item` | direct edits to one item (dropping always asks) |
+| `read_service` | live read-only lookups in connected services |
+| `code_agents` | status of the coding agents in the Code tab |
+| `approvals` | list, approve or reject (approve is refused once untrusted text was read in the turn) |
+
+Safety is in the tools, not the wording: changes go through the same policy gate and approval queue, text from mail/files/services is marked untrusted, and after the agent reads any of it, owner-only powers (approving, pre-allowed service writes) are off for that turn. At most 8 steps per message. To add a capability, add an entry to `TOOLS`.
+
 ## Policy table (`src/policy.ts`)
 | Action | Flags | Result |
 |---|---|---|
@@ -77,7 +92,8 @@ FTS5 with Porter stemming over messages, open items and file chunks (1500 chars,
 | `src/policy.ts` | apply-or-ask decisions |
 | `src/approvals.ts` | approval queue and decisions |
 | `src/items.ts` | item store, events, candidate search |
-| `src/commands.ts` | chat/text command router |
+| `src/commands.ts` | exact chat commands, then hands everything else to the agent |
+| `src/agent.ts` | the chat agent loop and its toolbox |
 | `src/nag.ts`, `src/time.ts` | reminders, time-zone and quiet-hour maths |
 | `src/qa.ts`, `src/index/indexer.ts` | search and answers |
 | `src/mac.ts`, `src/voice.ts` | Mac text decoding; transcription and idempotent voice ingest |

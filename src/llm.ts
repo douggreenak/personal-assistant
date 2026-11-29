@@ -77,10 +77,14 @@ export class FakeLlm implements Llm {
   calls: LlmRequest[] = [];
   /** Calls that only route a chat message (see router.ts) are kept apart, so scripted answers for the real work keep their order. By default every message is a note. */
   routeCalls: LlmRequest[] = []; router: (req: LlmRequest) => unknown = () => ({ intent: 'note', terms: [] });
+  /** The chat agent's steps (see agent.ts) are kept apart too: by default it passes the message to the track tool, then replies with what that returned; tests script \`agent\` to drive other tools. */
+  agentCalls: LlmRequest[] = [];
+  agent: (req: LlmRequest, n: number) => unknown = (req) => /What you have done this turn:/.test(req.prompt) ? { tool: 'reply', reply: [...req.prompt.matchAll(/<result>\n([\s\S]*?)\n<\/result>/g)].map((m) => m[1]).join('\n\n') } : { tool: 'track', args: { text: /<owner_message>\n([\s\S]*?)\n<\/owner_message>/.exec(req.prompt)?.[1] ?? '' } };
   responder: unknown[] | ((req: LlmRequest) => unknown);
   constructor(responder: unknown[] | ((req: LlmRequest) => unknown)) { this.responder = responder; }
   async json(req: LlmRequest): Promise<unknown> {
     if (req.purpose === 'triage' && req.system.startsWith('You route ONE message')) { this.routeCalls.push(req); return this.router(req); }
+    if (req.purpose === 'agent') { this.agentCalls.push(req); return this.agent(req, this.agentCalls.length); }
     this.calls.push(req);
     if (typeof this.responder === 'function') return this.responder(req);
     if (!this.responder.length) throw new Error('FakeLlm: no more scripted responses');

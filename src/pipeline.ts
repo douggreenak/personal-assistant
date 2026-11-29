@@ -39,6 +39,8 @@ const rowToMsg = (r: Record<string, unknown>): MessageRow => ({
 
 /** Live data fetched for a chat request just before it is read (e.g. the assignment list with its ids), keyed by message id. In memory only: it is gone after the message is processed. */
 export const liveContext = new Map<number, string>();
+/** Chat messages the agent wrote after reading untrusted text (mail, files, service data): pre-allowed service writes must still ask for these. In memory only. */
+export const untrustedMessages = new Set<number>();
 
 export interface ProcessReport { applied: string[]; queued: string[]; rejected: string[]; failed?: string[]; skipped?: string; ops?: string[] /* what kind of change each action was (create, connector_call, ...) */ }
 
@@ -82,7 +84,7 @@ export async function processMessage(ctx: Ctx, msg: MessageRow): Promise<Process
     const m = a.op === 'connector_call' ? writes.get(`${a.connectorId}.${a.actionId}`) : undefined;
     const same = a.op === 'connector_call' ? sameRequest(ctx, a) : {};
     if (same.pending) { report.queued.push(`${describeAction(a, item)} (this is already waiting for your OK as #${same.pending})`); continue; }
-    const d = decide(a, ctx.cfg, !!m && fromOwner && m.action.method !== 'DELETE' && !same.doneAt && isAutoAllowed(ctx, a.connectorId!, a.actionId!));
+    const d = decide(a, ctx.cfg, !!m && fromOwner && !untrustedMessages.has(msg.id) && m.action.method !== 'DELETE' && !same.doneAt && isAutoAllowed(ctx, a.connectorId!, a.actionId!));
     if (same.doneAt) d.reason = `You already asked for exactly this ${ago(same.doneAt, ctx.now())}. Approve only if you want it done again`;
     if (d.mode === 'ask') {
       createApproval(ctx, { kind: 'action', summary: describeAction(a, item), reason: a.why && !/^(involves|dropping|low confidence)/.test(d.reason) ? `${d.reason}. ${a.why}` : d.reason, payload: { action: a, trigger: { source: msg.source, sender: msg.sender, subject: msg.subject, excerpt: msg.body.replace(/\s+/g, ' ').slice(0, 300) } }, messageId: msg.id });

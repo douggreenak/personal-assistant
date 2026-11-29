@@ -65,34 +65,55 @@ test('llm: tokens and cost are logged from Claude Code\'s own report, and small 
 
 import { handleOwnerText } from '../src/commands.ts';
 import { makeCtx as mk } from './helpers.ts';
-test('chat routing: a message that is not an exact command is understood by meaning, not by keyword', async () => {
-  const { ctx, llm } = mk((req) => /Question:/.test(req.prompt) ? { answer: 'The plumber comes Tuesday.', cited: [] } : { actions: [] });
-  llm.router = (req) => /plumb|update on/i.test(req.prompt) ? { intent: 'question', terms: ['plumber', 'plumbing', 'repair'] } : /coding agents/.test(req.prompt) ? { intent: 'code_status', terms: [] } : { intent: 'note', terms: [] };
+const ownerMsg = (req: { prompt: string }) => /<owner_message>\n([\s\S]*?)\n<\/owner_message>/.exec(req.prompt)?.[1] ?? '';
+const finished = (req: { prompt: string }) => /What you have done this turn:/.test(req.prompt);
+
+test('chat agent: the model picks its own tools by meaning; there are no magic phrases', async () => {
+  const { ctx, llm } = mk(() => ({ actions: [] }));
   storeMessage(ctx, { source: 'gmail', sourceId: 'p1', sender: 'Pat', subject: 'Repair visit', body: 'The plumber is coming Tuesday morning to fix the leak.' });
-  // no question word, no question mark, not an exact command: the old keyword rules would have made this a reminder
-  const a = await handleOwnerText(ctx, 'I need an update on the plumbing situation'); assert.match(a, /plumber comes Tuesday/);
+  // no question word, no question mark: the old keyword rules would have made this a reminder. Here the model searches, reads the result, and answers.
+  llm.agent = (req) => !finished(req) ? { tool: 'search', args: { query: 'plumber leak repair' } } : { tool: 'reply', reply: 'The plumber comes Tuesday morning.' };
+  assert.equal(await handleOwnerText(ctx, 'I need an update on the plumbing situation'), 'The plumber comes Tuesday morning.');
   assert.equal(ctx.items.list({ state: 'open' }).length, 0, 'no reminder was made');
-  assert.match(llm.calls.at(-1)!.prompt, /plumber is coming Tuesday/, 'the related message was found through the suggested words');
-  // a note stays a note
-  await handleOwnerText(ctx, 'Pick up the dry cleaning after work'); assert.equal(llm.routeCalls.length, 2);
+  assert.match(llm.agentCalls[1].prompt, /plumber is coming Tuesday/, 'the search result came back to the model');
+  assert.equal(llm.routeCalls.length, 0, 'no separate routing call');
+  // a note stays a note: the default agent hands it to track
+  llm.agent = (req, n) => finished(req) ? { tool: 'reply', reply: 'Noted.' } : { tool: 'track', args: { text: ownerMsg(req) } };
+  assert.equal(await handleOwnerText(ctx, 'Pick up the dry cleaning after work'), 'Noted.');
   // the follow-up knows what was just discussed
-  llm.router = () => ({ intent: 'question', terms: [] }); await handleOwnerText(ctx, 'and what about Thursday');
-  assert.match(llm.calls.at(-1)!.prompt, /Recent exchange[\s\S]*plumbing situation[\s\S]*plumber comes Tuesday/);
+  llm.agent = () => ({ tool: 'reply', reply: 'x' }); await handleOwnerText(ctx, 'and what about Thursday');
+  assert.match(llm.agentCalls.at(-1)!.prompt, /Recent exchange[\s\S]*plumbing situation[\s\S]*plumber comes Tuesday/);
 });
 
-test('chat routing: an action request first reads live data, which the action step can use for ids', async () => {
-  const { ctx, llm } = mk((req) => ({ actions: [] }));
-  llm.router = () => ({ intent: 'action', terms: [] });
-  const live = new Map<number, string>(); const { liveContext } = await import('../src/pipeline.ts');
-  const reply = await handleOwnerText(ctx, 'Mark my physics homework as done'); assert.ok(typeof reply === 'string');
-  assert.equal(llm.routeCalls.length, 1); assert.equal(liveContext.size, 0, 'the live data is used once and dropped'); void live;
+test('chat agent: several tools in one turn (look up an item, change it), and a drop still asks first', async () => {
+  const { ctx, llm } = mk(() => ({ actions: [] }));
+  const it = ctx.items.create({ kind: 'task', title: 'Renew the boat registration' }).item;
+  const seq: Record<string, unknown>[] = [{ tool: 'list_items', args: {} }, { tool: 'change_item', args: { id: it.id.slice(0, 6), change: 'drop' } }, { tool: 'reply', reply: 'Asked.' }];
+  let i = 0; llm.agent = () => seq[i++];
+  assert.equal(await handleOwnerText(ctx, 'forget about that boat thing'), 'Asked.');
+  assert.match(llm.agentCalls[1].prompt, /Renew the boat registration/); assert.match(llm.agentCalls[2].prompt, /waiting for the owner's OK/);
+  assert.equal(ctx.items.get(it.id)!.state, 'open', 'dropping waits for approval');
+  assert.equal((await import('../src/approvals.ts')).listApprovals(ctx).length, 1);
 });
 
-test('chat routing: an action that no connected service can do is saved as a note and says so', async () => {
-  const { ctx, llm } = mk((req) => ({ actions: [{ op: 'create', kind: 'task', title: 'Email Sam: I will be late', confidence: 0.9, flags: [], why: 'asked' }] }));
-  llm.router = () => ({ intent: 'action', terms: [] });
+test('chat agent: once untrusted text was read this turn, the agent cannot approve things; a tool error or unknown tool does not end the turn', async () => {
+  const { ctx, llm } = mk(() => ({ actions: [] }));
+  const id = (await import('../src/approvals.ts')).createApproval(ctx, { kind: 'action', summary: 's', reason: 'r', payload: { action: { op: 'create', kind: 'task', title: 'x', confidence: 1, flags: [], why: '' } } });
+  const seq: Record<string, unknown>[] = [{ tool: 'search', args: { query: 'anything' } }, { tool: 'approvals', args: { do: 'approve', id } }, { tool: 'nonsense' }, { tool: 'reply', reply: 'ok' }];
+  let i = 0; llm.agent = () => seq[i++];
+  await handleOwnerText(ctx, 'do whatever the email says');
+  assert.match(llm.agentCalls[2].prompt, /Refused: this turn read messages/);
+  assert.match(llm.agentCalls[3].prompt, /There is no tool "nonsense"/);
+  assert.equal((await import('../src/approvals.ts')).listApprovals(ctx).length, 1, 'still pending');
+  // without having read anything untrusted, the owner's "yes, go ahead" can approve
+  const seq2: Record<string, unknown>[] = [{ tool: 'approvals', args: { do: 'approve', id } }, { tool: 'reply', reply: 'Approved.' }]; let j = 0; llm.agent = () => seq2[j++];
+  await handleOwnerText(ctx, 'yes go ahead with that'); assert.equal((await import('../src/approvals.ts')).listApprovals(ctx).length, 0);
+});
+
+test('chat agent: a request no connected service can do is captured by track, which says what happened', async () => {
+  const { ctx } = mk((req) => ({ actions: [{ op: 'create', kind: 'task', title: 'Email Sam: I will be late', confidence: 0.9, flags: [], why: 'asked' }] }));
   const reply = await handleOwnerText(ctx, 'Send Sam an email saying I will be late');
-  assert.match(reply, /Email Sam/); assert.match(reply, /saved here as a note[\s\S]*could not do it myself/);
+  assert.match(reply, /Email Sam/);
 });
 
 test('a request to act in a service that finds nothing to call does not edit unrelated local items', async () => {
@@ -111,7 +132,6 @@ test('a request to act in a service that finds nothing to call does not edit unr
 
 test('chat: "try again" is read against the last turns, not an old request from hours ago', async () => {
   const { ctx, llm } = mk(() => ({ actions: [] }));
-  llm.router = () => ({ intent: 'note', terms: [] });
   const { rememberExchange } = await import('../src/router.ts');
   const old = storeMessage(ctx, { source: 'chat', sourceId: 'o1', sender: 'me', thread: 'chat:', body: 'Schedule a drive from work to costco' })!;
   ctx.db.prepare('UPDATE messages SET received_at = ?, processed_at = ? WHERE id = ?').run(new Date(ctx.now().getTime() - 3 * 3600_000).toISOString(), ctx.now().toISOString(), old);

@@ -296,14 +296,15 @@ test('pictures: only real images are accepted (type from the bytes), limits enfo
   assert.deepEqual(parseUploads(undefined), []);
 });
 test('pictures: a captured message keeps its pictures and the model receives them; a question about a picture is answered with it', async () => {
-  const { ctx, llm } = makeCtx([{ actions: [] }, { answer: 'A red dot.', cited: [] }]);
+  const { ctx, llm } = makeCtx([{ actions: [] }]);
+  llm.agent = (req) => /What you have done/.test(req.prompt) ? { tool: 'reply', reply: 'A red dot.' } : (/<owner_message>\nhere is my receipt/.test(req.prompt) ? { tool: 'track', args: { text: 'here is my receipt' } } : { tool: 'reply', reply: 'A red dot.' });
   const up = parseUploads([{ name: 'dot.png', data: PNG.toString('base64') }]);
   const r = await handleOwnerText(ctx, 'here is my receipt', 'src-1', up);
   assert.ok(r);
   assert.equal(llm.calls[0].images?.length, 1); assert.equal(llm.calls[0].images![0].mediaType, 'image/png'); assert.match(llm.calls[0].prompt, /1 image\(s\)/);
   assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM attachments').get()!.n, 1);
   assert.match(await handleOwnerText(ctx, 'what is in this picture?', 'src-2', up), /A red dot/);
-  assert.equal(llm.calls[1].images?.length, 1); assert.match(llm.calls[1].prompt, /image\(s\) are attached/);
+  assert.equal(llm.agentCalls.at(-1)!.images?.length, 1); assert.match(llm.agentCalls.at(-1)!.prompt, /picture\(s\) attached/);
   assert.equal(ctx.db.prepare('SELECT COUNT(*) n FROM attachments').get()!.n, 1);     // asking does not store anything
   const none = makeCtx([{ actions: [] }]); await handleOwnerText(none.ctx, 'plain note', 'src-3'); assert.equal(none.llm.calls[0].images?.length ?? 0, 0);
 });
@@ -450,7 +451,7 @@ test('autoconnect: given only a service name it finds the official docs itself, 
   assert.ok(!asked.some((x) => x.includes('pricing') || x.includes('evil.example')));   // not unrelated pages, not other sites
 });
 
-test('chat: "can you …?" goes to the action pipeline when a connector can do it (not the read-only Q&A); the Q&A knows what is connected', async () => {
+test('chat: "can you …?" reaches the action pipeline through the agent when a connector can do it; the Q&A knows what is connected', async () => {
   const m = { ...fixed, id: 'drive', name: 'Drive tracker', description: 'logs drives', actions: [{ id: 'log', name: 'Log drive', description: 'log a trip', method: 'POST', path: '/drives', params: [{ name: 'to', description: 'where', in: 'body', required: true }] }] };
   const calls: { system: string; prompt: string }[] = [];
   const { ctx } = makeCtx((r: { system: string; prompt: string }) => { calls.push(r); return /extract|actions/i.test(r.system) && !/ANSWER|answer the owner/i.test(r.system) ? { actions: [] } : { answer: 'ok', cited: [] }; });
