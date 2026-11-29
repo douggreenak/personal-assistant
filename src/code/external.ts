@@ -104,6 +104,8 @@ export async function keys(ctx: Ctx, key: string, list: string[], allowed: Set<s
   if (text) await x.t.literal(x.pane, String(text).slice(0, 500).replace(/[\r\n\u0000]/g, ''));
   if (list.length) await x.t.keys(x.pane, list);
 }
+export async function rawInput(ctx: Ctx, key: string, data: string): Promise<void> { const x = await target(ctx, key); const { deliverRaw } = await import('./manager.ts'); await deliverRaw(x.t, x.pane, data); }
+export async function terminalScreen(ctx: Ctx, key: string) { try { const x = await target(ctx, key); return { running: true, ...(await x.t.snapshot(x.pane)) }; } catch { return { running: false }; } }
 export async function screen(ctx: Ctx, key: string, scrollback = 0) { try { const x = await target(ctx, key); return { running: true, text: await x.t.capture(x.pane, Math.min(2000, Math.max(0, scrollback))) }; } catch { return { running: false, text: '' }; } }
 export async function output(ctx: Ctx, key: string, cmd: string) { const x = await target(ctx, key); return commandOutputOf(x.t, x.pane, cmd); }
 export async function commands(ctx: Ctx, key: string) { const x = await target(ctx, key); return listCommandsAt(ctx, x.cwd); }

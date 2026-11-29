@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
-import { ALLOWED_KEYS, makeTmux, type Tmux } from './tmux.ts';
+import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
 import { parseScreen, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
 import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
@@ -266,6 +266,23 @@ export async function pressKeys(ctx: Ctx, id: string, keys: unknown): Promise<vo
 export async function typeText(ctx: Ctx, id: string, text: string): Promise<void> {   // raw text into the terminal (no Enter): for answers typed into a dialog
   const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id); if (!(await t.has(name))) throw new CodeError('This session is stopped.');
   const s = String(text ?? '').slice(0, 500).replace(/[\r\n\u0000]/g, ''); if (s) await t.literal(name, s);
+}
+/** Raw terminal input (what a real keyboard sends) for the interactive terminal view. */
+export async function sendRaw(ctx: Ctx, id: string, data: string): Promise<void> {
+  const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id); if (!(await t.has(name))) throw new CodeError('This session is stopped.');
+  await deliverRaw(t, name, data);
+}
+export async function deliverRaw(t: Tmux, target: string, data: string): Promise<void> {
+  const d = String(data ?? '').slice(0, 20000); if (!d) return;
+  if (d.length > 1 && !d.includes('\x1b') && /[\r\n]/.test(d.replace(/[\r\n]+$/, ''))) { await t.paste(target, d.replace(/\r\n?/g, '\n')); return; }   // a multi-line paste goes in as one paste, not as Enter presses
+  for (const part of parseRawInput(d)) { if ('lit' in part) await t.literal(target, part.lit); else await t.keys(target, [part.key]); }
+}
+export async function terminalScreen(ctx: Ctx, id: string): Promise<{ running: boolean } & Partial<Snapshot>> {
+  const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id); if (!(await t.has(name))) return { running: false };
+  return { running: true, ...(await t.snapshot(name)) };
+}
+export async function resizeTerminal(ctx: Ctx, id: string, cols: number, rows: number): Promise<void> {
+  const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id); if (await t.has(name)) await t.resize(name, cols, rows);
 }
 export async function screenText(ctx: Ctx, id: string, scrollback = 0): Promise<{ running: boolean; text: string }> {
   const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id); if (!(await t.has(name))) return { running: false, text: '' };

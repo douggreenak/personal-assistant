@@ -4,6 +4,8 @@ import { page, h, icon, clear, spinner, wheel, empty, chip, dialog, confirmDialo
 const menu = (btn, pairs) => { const m = uiMenu(btn, pairs.map(([label, onclick]) => ({ label, onclick }))); btn.after(m); return m; };
 import { md } from '../markdown.js';
 import { prepareImage } from '../ui.js';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
 
 // Code tab: Claude Code agents running in tmux, with a web-style conversation view. Separate from the assistant's own chat.
 const LAST = 'code_last_project';
@@ -218,7 +220,7 @@ export default async function code(view) {
     let permSig = '', pendingCmd = null, title = s.aiTitle || s.title, running = false, scr = null, after = 0, view = 'chat', started = false, hidden = 0, stick = true;
     const msgs = h('div', { class: 'msgs code-msgs', role: 'log', 'aria-live': 'polite' }); const tools = new Map();
     const chipHost = h('div', { class: 'code-chips' }); const stateEl = h('span', {}); const infoEl = h('div', { class: 'muted s code-info' }); const titleEl = h('h2', { class: 'code-title' }, title);
-    const permBox = h('div', {}); const term = h('pre', { class: 'term', 'aria-label': 'Terminal' }, ''); const termKeys = h('div', { class: 'term-keys' });
+    const permBox = h('div', {}); const termHost = h('div', { class: 'term-host', 'aria-label': 'Terminal' }); const termKeys = h('div', { class: 'term-keys' });
     const ta = h('textarea', { rows: 1, 'data-primary': '', placeholder: 'Message Claude Code…', title: 'Enter sends · Shift+Enter adds a line · / for commands', 'aria-label': 'Message' });
     const KEY_D = 'code-draft:' + (ext ? 'x:' : '') + sid; try { ta.value = lsGet(KEY_D) || ''; } catch { /* none */ }
     ta.addEventListener('input', () => { if (ta.value) lsSet(KEY_D, ta.value); else try { localStorage.removeItem(KEY_D); } catch { /* ignore */ } });
@@ -272,7 +274,7 @@ export default async function code(view) {
         if (!field && t?.closest?.('button, a, md-text-button, md-filled-button, md-outlined-button, md-filled-tonal-button, md-icon-button, md-menu-item')) return;   // a focused button handles its own Enter
         e.preventDefault(); e.stopPropagation(); key('Enter');
       } else if (e.key === '/' && !field) {
-        const target = view === 'term' ? termPane.querySelector('md-outlined-text-field') : ta; if (!target) return;
+        if (view === 'term') return; const target = ta;
         e.preventDefault(); e.stopPropagation(); target.focus(); target.scrollIntoView?.({ block: 'nearest' });
       }
     };
@@ -304,14 +306,14 @@ export default async function code(view) {
     const KEY_H = 'code-replies-only:' + sid; let only = lsGet(KEY_H) !== '0';   // replies only unless this session was switched to "All activity"
     const onlyBtn = h('button', { class: 'code-only', type: 'button', title: 'Show only Claude\'s replies and your messages — hide tool calls, thinking and commands', onclick: () => { only = !only; lsSet(KEY_H, only ? '1' : '0'); drawOnly(); } });
     const drawOnly = () => { onlyBtn.setAttribute('aria-pressed', String(only)); clear(onlyBtn).append(icon(only ? 'visibility_off' : 'visibility'), h('span', { class: 'lbl' }, only ? 'Replies only' : 'All activity')); onlyBtn.setAttribute('aria-label', only ? 'Replies only (tap to show all activity)' : 'All activity (tap for replies only)'); msgs.classList.toggle('replies-only', only); fillUp(); if (emptyReady) updateEmpty(); if (stick) msgs.scrollTop = msgs.scrollHeight; };
-    const seg = h('div', { class: 'seg' }); const drawSeg = () => clear(seg).append(...[['chat', 'Conversation'], ['term', 'Terminal']].map(([v, l]) => h('button', { 'aria-pressed': String(view === v), 'data-view': v, onclick: () => { view = v; drawSeg(); layout(); if (v === 'term') pollTerm(); } }, l))); drawSeg();
+    const seg = h('div', { class: 'seg' }); const drawSeg = () => clear(seg).append(...[['chat', 'Conversation'], ['term', 'Terminal']].map(([v, l]) => h('button', { 'aria-pressed': String(view === v), 'data-view': v, onclick: () => { view = v; drawSeg(); layout(); if (v === 'term') termShow(); } }, l))); drawSeg();
     const workEl = h('div', { class: 'code-working', role: 'status', hidden: true }, h('span', { class: 'spark' }, '✻'), h('span', { class: 'wlabel' }, 'Working…'));
     const jump = h('button', { type: 'button', class: 'code-jump', hidden: true, 'aria-label': 'Jump to latest', title: 'Jump to latest', onclick: () => { stick = true; msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' }); } }, icon('keyboard_arrow_down'));
     const chatPane = h('div', { class: 'code-chat' }, h('div', { class: 'code-msgs-wrap' }, msgs, jump), workEl, permBox);
-    const termPane = h('div', { class: 'code-term' }, term, termKeys, h('div', { class: 'code-term-send' }, (() => { const f = h('md-outlined-text-field', { label: 'Type into the terminal', class: 'grow' }); const go2 = async (enter) => { const t = f.value; f.value = ''; await guarded(() => api(`${base}/keys`, { method: 'POST', body: { text: t, keys: enter ? ['Enter'] : undefined } })); pollTerm(); }; f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go2(true); } }); return [f, h('md-filled-tonal-button', { onclick: () => go2(true) }, 'Send + Enter'), h('md-text-button', { onclick: () => go2(false) }, 'Type only')]; })()));
-    for (const [l, k] of [['Enter', 'Enter'], ['Esc', 'Escape'], ['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Tab', 'Tab'], ['⇧Tab', 'BTab'], ['Ctrl+C', 'C-c'], ['1', '1'], ['2', '2'], ['3', '3'], ['y', 'y'], ['n', 'n']]) termKeys.append(h('md-outlined-button', { 'data-key': k, onclick: () => key(k) }, l));
+    const termPane = h('div', { class: 'code-term' }, termHost, termKeys);
+    for (const [l, k] of [['Esc', 'Escape'], ['Tab', 'Tab'], ['⇧Tab', 'BTab'], ['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Ctrl+C', 'C-c'], ['Enter', 'Enter']]) termKeys.append(h('md-outlined-button', { 'data-key': k, onclick: () => { termPress(k); } }, l));   // (phones have no Esc/arrow keys; hidden on devices with a real keyboard)
     const quick = h('div', { class: 'code-quick' }, ...[['Interrupt', 'stop', () => key('Escape')], ['Cycle mode', 'sync', () => key('BTab')], ['/ Commands', 'terminal', () => { ta.value = '/'; ta.focus(); drawCmds(); }]].map(([l, ic, fn]) => h('md-assist-chip', { label: l, onclick: fn })));
-    const layout = () => { chatPane.hidden = view !== 'chat'; termPane.hidden = view !== 'term'; composer.hidden = view !== 'chat' || !running; quick.hidden = view !== 'chat' || !running; if (view !== 'chat' || !running) cmdBox.hidden = true; startNote.hidden = running; };
+    const layout = () => { chatPane.hidden = view !== 'chat'; termPane.hidden = view !== 'term'; composer.hidden = view !== 'chat' || !running; quick.hidden = view !== 'chat' || !running; if (view !== 'chat' || !running) cmdBox.hidden = true; startNote.hidden = running; if (view === 'term') requestAnimationFrame(() => termShow()); };
     const startNote = h('div', { class: 'card code-stopped' }, h('b', {}, 'This session is stopped.'), h('span', { class: 'muted' }, ' Start it to continue the conversation — everything said so far is kept.'));
     clear(el).append(h('div', { class: 'card high code-session-head' }, h('div', { class: 'code-ph' }, h('md-icon-button', { 'aria-label': 'Back to ' + p.name, onclick: () => go(ext ? '' : 'p/' + p.id) }, icon('arrow_back')), h('div', { style: 'flex:1 1 180px;min-width:0' }, titleEl, h('div', { class: 'muted s code-meta' }, p.name + ' · ' + (s.permissionMode || 'default permissions') + (s.model ? ' · ' + s.model : ''))), h('div', { class: 'code-head-right' }, stateEl, chipHost, seg, onlyBtn, headBtns))),
       chatPane, termPane, startNote, quick, cmdBox, composer, pics.input); drawHead(); layout(); drawOnly();
@@ -417,7 +419,41 @@ export default async function code(view) {
         if (pendingCmd && l.screen?.state === 'idle' && Date.now() - pendingCmd.at > 900) { const c = pendingCmd; pendingCmd = null; try { const o = await api(`${base}/output?cmd=${encodeURIComponent(c.cmd)}`); if (o.text && !list.some((m) => m.t === 'note')) { msgs.append(h('pre', { class: 'code-pre code-cmdout' }, o.text)); if (stick) msgs.scrollTop = msgs.scrollHeight; } } catch { /* ignore */ } }
       } catch (e) { infoEl.textContent = e.message; }
     }
-    async function pollTerm() { if (view !== 'term' || document.hidden) return; try { const j = await api(`${base}/screen`); term.textContent = j.running ? noEmoji(j.text.replace(/\n{3,}/g, '\n\n')) : '(stopped)'; term.scrollTop = term.scrollHeight; } catch { /* retry */ } }
+    // ---- the terminal view: a real terminal (xterm.js). Keystrokes go straight to the session; the screen is redrawn from tmux. ----
+    let xt = null, fit = null, lastDraw = '', inFlight = false, outbox = '', sizeSig = '', refreshTimer = 0;
+    const SGR_END = '\x1b[0m\x1b[K';
+    const drawTerm = (j) => {
+      if (!xt) return;
+      if (!j.running) { const sig = 'stopped'; if (lastDraw !== sig) { xt.write('\x1b[2J\x1b[H\x1b[?25l(session stopped)'); lastDraw = sig; } return; }
+      if (xt.cols !== j.cols || xt.rows !== j.rows) { if (ext) xt.resize(j.cols, j.rows); }   // a terminal started elsewhere keeps its own size
+      const lines = j.text.replace(/\n$/, '').split('\n');
+      const sig = j.text + '|' + j.cursorX + ',' + j.cursorY + ',' + j.cursorVisible; if (sig === lastDraw) return; lastDraw = sig;
+      xt.write('\x1b[?25l\x1b[H' + lines.map((l) => l + SGR_END).join('\r\n') + '\x1b[J' + `\x1b[${j.cursorY + 1};${j.cursorX + 1}H` + (j.cursorVisible ? '\x1b[?25h' : ''));
+    };
+    async function pollTerm() { if (xt && !termHost.isConnected) { try { xt.dispose(); } catch { /* gone */ } xt = null; return; } if (view !== 'term' || document.hidden || !xt) return; try { drawTerm(await api(`${base}/term`)); } catch { /* retry */ } }
+    const kick = (ms = 60) => { clearTimeout(refreshTimer); refreshTimer = setTimeout(pollTerm, ms); };
+    async function flushInput() {
+      if (inFlight || !outbox) return; inFlight = true;
+      try { while (outbox) { const data = outbox; outbox = ''; await api(`${base}/input`, { method: 'POST', body: { data } }); } } catch (e) { toast(e.message || 'Could not send that'); outbox = ''; } finally { inFlight = false; kick(); }
+    }
+    const termSend = (data) => { outbox += data; flushInput(); };
+    const TERM_KEYS = { Escape: '\x1b', Tab: '\t', BTab: '\x1b[Z', Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', 'C-c': '\x03', Enter: '\r' };
+    const termPress = (k) => { termSend(TERM_KEYS[k] ?? ''); xt?.focus(); };
+    const fitTerm = () => {
+      if (!xt || ext || termPane.hidden) return; try { fit.fit(); } catch { return; }
+      const sig = xt.cols + 'x' + xt.rows; if (sig === sizeSig || xt.cols < 20) return; sizeSig = sig;
+      api(`${base}/resize`, { method: 'POST', body: { cols: xt.cols, rows: xt.rows } }).then(() => kick(120), () => {});
+    };
+    function termShow() {
+      if (!xt) {
+        xt = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', scrollback: 0, convertEol: false, allowProposedApi: true, theme: { background: '#111111', foreground: '#dddddd' }, screenReaderMode: false });
+        fit = new FitAddon(); xt.loadAddon(fit); xt.open(termHost);
+        xt.onData(termSend);
+        new ResizeObserver(() => fitTerm()).observe(termHost);
+      }
+      fitTerm(); pollTerm(); xt.focus();
+    }
+
     let usageAt = 0; function usageSoon() { if (Date.now() - usageAt > 2500) usageInfo(); }
     async function usageInfo() { usageAt = Date.now(); try { const u = await api(`${base}/usage`); { const win = /1m/i.test(u.model || '') || u.context > 200000 ? 1e6 : 2e5; const pct = Math.min(100, Math.round((u.context / win) * 100)); const C = 2 * Math.PI * 9;
         const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ring.setAttribute('viewBox', '0 0 24 24'); ring.setAttribute('class', 'ctx-ring ' + (pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''));
@@ -425,7 +461,7 @@ export default async function code(view) {
         chipHost.replaceChildren(h('span', { class: 'ctx-meter', role: 'img', 'aria-label': `Context ${pct}% full` }, ring, h('span', {}, pct + '%')), h('span', { class: 'ctx-cost' }, '≈' + usd(u.cost))); chipHost.title = `Context: ${kfmt(u.context)} of ${kfmt(win)} tokens (${pct}%)\n${kfmt(u.input + u.output)} in/out · ≈${usd(u.cost)}`; } } catch { /* ignore */ } }
     
     await poll(); usageInfo(); setTimeout(() => { msgs.scrollTop = msgs.scrollHeight; }, 50);
-    tm.push(setInterval(poll, 800), setInterval(pollTerm, 1200), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));
+    tm.push(setInterval(poll, 800), setInterval(pollTerm, 400), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));
     if (running) setTimeout(() => ta.focus({ preventScroll: true }), 100);
   }
 }

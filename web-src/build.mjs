@@ -21,5 +21,5 @@ rmSync(out, { recursive: true, force: true }); mkdirSync(out + '/fonts', { recur
 copyFileSync('node_modules/@fontsource-variable/roboto-flex/files/roboto-flex-latin-full-normal.woff2', out + '/fonts/roboto-flex.woff2');
 await build({ entryPoints: { app: 'src/main.js' }, bundle: true, minify: true, format: 'esm', target: 'es2022', outdir: out, legalComments: 'none' });
 for (const f of readdirSync('public')) copyFileSync('public/' + f, out + '/' + f);   // PWA: manifest, service worker, phone icons
-copyFileSync('src/styles.css', out + '/styles.css'); copyFileSync('icon.svg', out + '/icon.svg');
+writeFileSync(out + '/styles.css', readFileSync('src/styles.css', 'utf8') + '\n' + readFileSync('node_modules/@xterm/xterm/css/xterm.css', 'utf8')); copyFileSync('icon.svg', out + '/icon.svg');
 console.log('built', out);
