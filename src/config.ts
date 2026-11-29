@@ -46,7 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       claudeEnv: env.CLAUDE_CONFIG_DIR ? { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR } : {},
       globalConfig: env.CODE_GLOBAL_CONFIG ?? (env.CLAUDE_CONFIG_DIR ? `${env.CLAUDE_CONFIG_DIR}/.claude.json` : `${env.HOME ?? '/home/node'}/.claude.json`) },
     backup: { auto: env.BACKUP_AUTO !== '0', hour: Math.min(23, Math.max(0, Math.trunc(Number(env.BACKUP_HOUR ?? 2)) || 0)), keep: Math.min(365, Math.max(1, Math.trunc(Number(env.BACKUP_KEEP ?? 14)) || 14)) },
-    claude: { bin: env.CLAUDE_BIN ?? 'claude', model: env.CLAUDE_MODEL, fastModel: env.CLAUDE_FAST_MODEL ?? 'haiku', timeoutMs: Number(env.CLAUDE_TIMEOUT_MS ?? 180000) },
+    claude: { bin: env.CLAUDE_BIN ?? 'claude', model: env.CLAUDE_MODEL || 'sonnet', fastModel: env.CLAUDE_FAST_MODEL ?? 'haiku', timeoutMs: Number(env.CLAUDE_TIMEOUT_MS ?? 180000) },
     llm: { backgroundCallsPerDay: Math.max(0, Math.trunc(Number(env.LLM_BACKGROUND_CALLS_PER_DAY ?? 300)) || 0) },
     autoApplyMinConfidence: Number(env.AUTO_APPLY_MIN_CONFIDENCE ?? 0.6),
     github: { repo: env.GITHUB_REPO ?? 'douggreenak/personal-assistant', token: env.GITHUB_TOKEN ?? '' },

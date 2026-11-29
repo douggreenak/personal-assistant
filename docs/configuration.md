@@ -23,7 +23,7 @@ All settings are environment variables (put them in `.env`; Docker Compose passe
 | Variable | Default | Meaning |
 |---|---|---|
 | `CLAUDE_BIN` | `claude` | Path to the Claude Code CLI. |
-| `CLAUDE_MODEL` | (CLI default) | Model for extraction/answers, e.g. a faster one. |
+| `CLAUDE_MODEL` | `sonnet` | Model for extraction/answers, e.g. a faster one. |
 | `CLAUDE_TIMEOUT_MS` | `180000` | Per-call timeout. |
 | `AUTO_APPLY_MIN_CONFIDENCE` | `0.6` | Updates/completions below this confidence go to the approval queue. New items are always added (unless risk-flagged). |
 | `IGNORE_SENDERS` | `no-?reply,mailer-daemon,notifications?@` | Comma-separated regexes; messages from matching senders are skipped without calling the model. Messages from you are never skipped. |
