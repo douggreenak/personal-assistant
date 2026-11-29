@@ -265,7 +265,7 @@ export async function runAgent(ctx: Ctx, text: string, sourceId: string, images:
   const recent = exchangeText(ctx); const connected = servicesBlock(ctx); const now = describeNow(ctx.now(), ctx.cfg.tz);   // read once: it must not change between steps
   const system = SYSTEM(tools);
   const notes = instructionBlock(ctx, listConnectors(ctx).filter((c) => c.status === 'enabled').map((c) => c.id), "The owner's own notes about their connected services (follow them when using those services):");
-  const steps: Step[] = []; const llmImages = images.length ? toLlmImages(images) : undefined;
+  let blankReplies = 0; const steps: Step[] = []; const llmImages = images.length ? toLlmImages(images) : undefined;
 
   for (let n = 1; n <= MAX_STEPS; n++) {
     const last = n === MAX_STEPS;
@@ -277,7 +277,13 @@ export async function runAgent(ctx: Ctx, text: string, sourceId: string, images:
       throw e;
     }
     const tool = str(out?.tool, 40);
-    if (tool === 'reply' || !byName.has(tool)) { const r = str(out?.reply, 6000); if (tool === 'reply' || r) return r || fallbackReply(steps); steps.push({ tool, args: {}, result: `There is no tool "${tool}". Tools: ${names.join(', ')}, reply.` }); continue; }
+    if (tool === 'reply' || !byName.has(tool)) {
+      const r = str(out?.reply, 6000); if (r) return r;
+      if (tool === 'reply') {   // said "reply" but wrote nothing: ask once more rather than going silent
+        if (blankReplies++ < 2 && !last) { steps.push({ tool: 'reply', args: {}, result: 'Your reply was empty. Write the actual message to the owner in "reply".' }); continue; }
+        return fallbackReply(steps);
+      }
+      steps.push({ tool, args: {}, result: `There is no tool "${tool}". Tools: ${names.join(', ')}, reply.` }); continue; }
     const args = (out.args && typeof out.args === 'object' && !Array.isArray(out.args) ? out.args : {}) as Record<string, unknown>;
     const sig = tool + JSON.stringify(args);
     if (steps.some((x) => x.tool + JSON.stringify(x.args) === sig)) { steps.push({ tool, args, result: 'You already did exactly this; the result is above. Do something different or reply.' }); continue; }
