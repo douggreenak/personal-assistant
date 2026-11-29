@@ -5,12 +5,15 @@ import { handleOwnerText } from '../commands.ts';
 import { decide } from '../approvals.ts';
 import { storeMessage } from '../pipeline.ts';
 import { gjson, type TokenSource } from './auth.ts';
+import { MAX_IMAGES, MAX_IMAGE_BYTES, prepareImages, sniffImage, type Upload } from '../images.ts';
 
 const CHAT = 'https://chat.googleapis.com/v1';
 const BOT_SCOPE = ['https://www.googleapis.com/auth/chat.bot'];
 const PUBSUB_SCOPE = ['https://www.googleapis.com/auth/pubsub'];
 
-export interface ChatEvent { text: string; senderName: string; senderEmail: string; senderType: string; space: string; spaceType: string; thread?: string; messageName?: string }
+/** A file the sender attached (Chat's `message.attachment[]`). Only uploaded files carry a `resourceName` the app can download; Drive files do not. */
+export interface ChatAttachment { name: string; contentType: string; resourceName?: string; source?: string }
+export interface ChatEvent { attachments: ChatAttachment[]; text: string; senderName: string; senderEmail: string; senderType: string; space: string; spaceType: string; thread?: string; messageName?: string }
 
 /** Accepts both the classic Chat event shape and the newer `chat.messagePayload` shape. */
 export function parseChatEvent(raw: unknown): ChatEvent | null {
@@ -21,7 +24,9 @@ export function parseChatEvent(raw: unknown): ChatEvent | null {
   const user = e?.chat?.user ?? e?.user ?? message.sender ?? {};
   const space = payload?.space ?? e?.space ?? message.space ?? {};
   const text = String(message.argumentText ?? message.text ?? '').trim();
-  return { text, senderName: String(user.name ?? ''), senderEmail: String(user.email ?? ''), senderType: String(user.type ?? message.sender?.type ?? ''),
+  const attachments: ChatAttachment[] = (Array.isArray(message.attachment) ? message.attachment : []).map((a: Record<string, any>) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+    name: String(a?.contentName ?? a?.name ?? 'picture'), contentType: String(a?.contentType ?? ''), resourceName: a?.attachmentDataRef?.resourceName ? String(a.attachmentDataRef.resourceName) : undefined, source: a?.source ? String(a.source) : undefined }));
+  return { attachments, text, senderName: String(user.name ?? ''), senderEmail: String(user.email ?? ''), senderType: String(user.type ?? message.sender?.type ?? ''),
     space: String(space.name ?? message.space?.name ?? ''), spaceType: String(space.spaceType ?? space.type ?? ''), thread: message.thread?.name, messageName: message.name };
 }
 
@@ -100,7 +105,7 @@ export class ChatBot implements Notifier {
   async handleEvent(raw: unknown): Promise<void> {
     const click = parseChatClick(raw); if (click) return this.handleClick(click);
     const e = parseChatEvent(raw);
-    if (!e || !e.text || !e.space) {
+    if (!e || (!e.text && !e.attachments.length) || !e.space) {
       const r = raw as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       console.warn('[chat] ignored an event that is not a message or an approval tap; keys:', Object.keys(r ?? {}).join(','), 'chat:', Object.keys(r?.chat ?? {}).join(','), 'fn:', r?.commonEventObject?.invokedFunction ?? r?.action?.actionMethodName ?? r?.type ?? '');
       return;
@@ -112,8 +117,28 @@ export class ChatBot implements Notifier {
       if (done.includes(e.messageName)) return;
       kvSet(this.ctx.db, 'chat.handled', [...done, e.messageName].slice(-100).join('\n'));
     }
-    const reply = await handleOwnerText(this.ctx, e.text, e.messageName ?? undefined);
+    const images = e.attachments.length ? await this.downloadImages(e.attachments) : [];
+    if (!e.text && !images.length) { await this.post(e.space, "I couldn't read that attachment. I can only look at pictures (PNG, JPEG, GIF or WebP) sent as an upload, not files from Drive.", e.thread); return; }
+    const reply = await handleOwnerText(this.ctx, e.text, e.messageName ?? undefined, images);
     await this.post(e.space, reply, e.thread);
+  }
+
+  /** Downloads the pictures attached to a message (uploaded files only), checks they really are pictures, and shrinks them. Anything that fails is skipped, never fatal. */
+  async downloadImages(list: ChatAttachment[]): Promise<Upload[]> {
+    const got: Upload[] = [];
+    for (const a of list) {
+      if (got.length >= MAX_IMAGES) break;
+      if (!a.resourceName || (a.contentType && !a.contentType.startsWith('image/'))) continue;
+      try {
+        const res = await this.fetchImpl(`${CHAT}/media/${encodeURIComponent(a.resourceName)}?alt=media`, { signal: AbortSignal.timeout(30000), headers: { authorization: `Bearer ${await this.sa.token(BOT_SCOPE)}` } });
+        if (!res.ok) { console.warn(`[chat] attachment download failed: ${res.status}`); continue; }
+        const len = Number(res.headers.get('content-length') ?? 0); if (len > MAX_IMAGE_BYTES) { console.warn('[chat] attachment too large, skipped'); continue; }
+        const data = Buffer.from(await res.arrayBuffer()); const mediaType = sniffImage(data);
+        if (!mediaType || data.length > MAX_IMAGE_BYTES) continue;
+        got.push({ name: a.name.replace(/[^\w .()-]/g, '_').slice(0, 120) || 'picture', mediaType, data });
+      } catch (e) { console.warn('[chat] attachment download failed:', (e as Error).message.slice(0, 120)); }
+    }
+    return prepareImages(got);
   }
 }
 

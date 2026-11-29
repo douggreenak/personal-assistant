@@ -53,6 +53,9 @@ Items are shown with a 6-character id in square brackets, e.g. `[4f2a1c]`.
 ## Seeing what's open
 `open` (or "what's open", `list`, `todo`) lists tickets, reminders and tasks with stages and due times.
 
+## Sending pictures
+In Google Chat, attach a picture (with or without words) and the assistant looks at it: up to 5 PNG, JPEG, GIF or WebP uploads, each under 5 MB, shrunk before the model reads them. Files picked from Drive, videos and PDFs are not read.
+
 ## Asking questions
 Ask in plain language, or prefix with `ask`:
 
