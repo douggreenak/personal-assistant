@@ -13,7 +13,7 @@ const PUBSUB_SCOPE = ['https://www.googleapis.com/auth/pubsub'];
 
 /** A file the sender attached (Chat's `message.attachment[]`). Only uploaded files carry a `resourceName` the app can download; Drive files do not. */
 export interface ChatAttachment { name: string; contentType: string; resourceName?: string; source?: string }
-export interface ChatEvent { attachments: ChatAttachment[]; text: string; senderName: string; senderEmail: string; senderType: string; space: string; spaceType: string; thread?: string; messageName?: string }
+export interface ChatEvent { attachments: ChatAttachment[]; text: string; senderName: string; senderEmail: string; senderType: string; space: string; spaceType: string; thread?: string; threading?: string; messageName?: string }
 
 /** Accepts both the classic Chat event shape and the newer `chat.messagePayload` shape. */
 export function parseChatEvent(raw: unknown): ChatEvent | null {
@@ -27,7 +27,7 @@ export function parseChatEvent(raw: unknown): ChatEvent | null {
   const attachments: ChatAttachment[] = (Array.isArray(message.attachment) ? message.attachment : []).map((a: Record<string, any>) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
     name: String(a?.contentName ?? a?.name ?? 'picture'), contentType: String(a?.contentType ?? ''), resourceName: a?.attachmentDataRef?.resourceName ? String(a.attachmentDataRef.resourceName) : undefined, source: a?.source ? String(a.source) : undefined }));
   return { attachments, text, senderName: String(user.name ?? ''), senderEmail: String(user.email ?? ''), senderType: String(user.type ?? message.sender?.type ?? ''),
-    space: String(space.name ?? message.space?.name ?? ''), spaceType: String(space.spaceType ?? space.type ?? ''), thread: message.thread?.name, messageName: message.name };
+    space: String(space.name ?? message.space?.name ?? ''), spaceType: String(space.spaceType ?? space.type ?? ''), thread: message.thread?.name, threading: space.spaceThreadingState ? String(space.spaceThreadingState) : undefined, messageName: message.name };
 }
 
 export interface ChatClick { id: number; approve: boolean; senderName: string; senderEmail: string; senderType: string; space: string; messageName?: string }
@@ -50,6 +50,9 @@ const button = (label: string, id: number, decision: 'approve' | 'reject') => ({
 /** A message card with Approve / Reject buttons (the typed "approve N" reply still works). */
 export const approvalCard = (id: number, text: string) => ({ cardId: `approval-${id}`, card: { sections: [{ widgets: [{ textParagraph: { text: esc(text) } }, { buttonList: { buttons: [button('Approve', id, 'approve'), button('Reject', id, 'reject')] } }] }] } });
 const resultCard = (id: number, text: string) => ({ cardId: `approval-${id}`, card: { sections: [{ widgets: [{ textParagraph: { text: esc(text) } }] }] } });
+
+/** One conversation per Chat thread. A space that has no threads (UNTHREADED_MESSAGES) or an event without a thread is one conversation per space. */
+export const conversationKey = (e: Pick<ChatEvent, 'space' | 'thread' | 'threading'>): string => (e.thread && e.threading !== 'UNTHREADED_MESSAGES' ? e.thread : e.space);
 
 export const isAllowed = (allowed: string[], e: Pick<ChatEvent, 'senderName' | 'senderEmail' | 'senderType'>): boolean =>
   e.senderType !== 'BOT' && allowed.length > 0 && allowed.some((a) => a.toLowerCase() === e.senderName.toLowerCase() || (e.senderEmail && a.toLowerCase() === e.senderEmail.toLowerCase()));
@@ -119,7 +122,7 @@ export class ChatBot implements Notifier {
     }
     const images = e.attachments.length ? await this.downloadImages(e.attachments) : [];
     if (!e.text && !images.length) { await this.post(e.space, "I couldn't read that attachment. I can only look at pictures (PNG, JPEG, GIF or WebP) sent as an upload, not files from Drive.", e.thread); return; }
-    const reply = await handleOwnerText(this.ctx, e.text, e.messageName ?? undefined, images);
+    const reply = await handleOwnerText(this.ctx, e.text, e.messageName ?? undefined, images, conversationKey(e));
     await this.post(e.space, reply, e.thread);
   }
 

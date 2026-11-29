@@ -56,6 +56,9 @@ Items are shown with a 6-character id in square brackets, e.g. `[4f2a1c]`.
 ## Sending pictures
 In Google Chat, attach a picture (with or without words) and the assistant looks at it: up to 5 PNG, JPEG, GIF or WebP uploads, each under 5 MB, shrunk before the model reads them. Files picked from Drive, videos and PDFs are not read.
 
+## Threads in Google Chat
+Each Chat thread is its own conversation: the assistant remembers the last turns of that thread only, so "try again" means the last thing said in the same thread, and items it captures are tied to the thread. Replies go back into the thread you wrote in. In a space without threads (or a DM with threading off) the whole space is one conversation. The 50 most recent threads are remembered.
+
 ## Asking questions
 Ask in plain language, or prefix with `ask`:
 

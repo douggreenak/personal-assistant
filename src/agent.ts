@@ -31,6 +31,8 @@ export interface AgentState {
   /** Something untrusted (a message, file or service record) has been read this turn: it could contain instructions, so owner-only powers are off. */
   tainted: boolean;
   reads: string[];
+  /** The conversation (Google Chat thread) this turn belongs to; '' is the default one. */
+  convo?: string;
 }
 export interface Tool {
   name: string; description: string; params: string;
@@ -106,7 +108,7 @@ export const TOOLS: Tool[] = [
     async run(s, a) {
       const text = str(a.text, 4000); if (!text) return 'Give the text to capture.';
       const pics = a.include_pictures !== false ? s.images : [];
-      const id = storeMessage(s.ctx, { source: 'chat', sourceId: `${s.sourceId}:${Math.random().toString(36).slice(2, 8)}`, sender: 'me', body: text, images: pics });
+      const id = storeMessage(s.ctx, { source: 'chat', sourceId: `${s.sourceId}:${Math.random().toString(36).slice(2, 8)}`, sender: 'me', body: text, images: pics, ...(s.convo ? { thread: `chat:${s.convo}` } : {}) });
       if (id === null) return 'Already captured.';
       if (s.reads.length) liveContext.set(id, s.reads.join('\n\n').slice(0, 14000));
       if (s.tainted) untrustedMessages.add(id);
@@ -282,10 +284,10 @@ function renderHistory(steps: Step[]): string {
 interface Step { tool: string; args: Record<string, unknown>; result: string }
 
 /** One owner message in, one reply out. The model drives; tools do the work. */
-export async function runAgent(ctx: Ctx, text: string, sourceId: string, images: Upload[] = [], tools: Tool[] = TOOLS): Promise<string> {
-  const s: AgentState = { ctx, images, sourceId, tainted: false, reads: [] };
+export async function runAgent(ctx: Ctx, text: string, sourceId: string, images: Upload[] = [], tools: Tool[] = TOOLS, convo = ''): Promise<string> {
+  const s: AgentState = { ctx, images, sourceId, tainted: false, reads: [], convo };
   const byName = new Map(tools.map((t) => [t.name, t])); const names = tools.map((t) => t.name);
-  const recent = exchangeText(ctx); const connected = servicesBlock(ctx); const now = describeNow(ctx.now(), ctx.cfg.tz);   // read once: it must not change between steps
+  const recent = exchangeText(ctx, convo); const connected = servicesBlock(ctx); const now = describeNow(ctx.now(), ctx.cfg.tz);   // read once: it must not change between steps
   const system = SYSTEM(tools);
   const notes = instructionBlock(ctx, listConnectors(ctx).filter((c) => c.status === 'enabled').map((c) => c.id), "The owner's own notes about their connected services (follow them when using those services):");
   let blankReplies = 0; const steps: Step[] = []; const llmImages = images.length ? toLlmImages(images) : undefined;

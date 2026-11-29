@@ -27,17 +27,18 @@ Coding agents: code (all of them) · code <name> (one in detail), or just ask "h
 Connectors: connector <docs text or URL> · test connector ID · enable connector ID`;
 
 /** Handles one line from the owner (chat or HTTP) and returns the reply text. */
-export async function handleOwnerText(ctx: Ctx, textIn: string, sourceId: string = randomUUID(), images: Upload[] = []): Promise<string> {
-  const reply = await handleText(ctx, textIn, sourceId, images);
-  if (textIn.trim() && reply) { try { rememberExchange(ctx, textIn.trim(), reply); } catch { /* the memory of the last few turns is a convenience */ } }
+/** `convo` names the conversation (a Google Chat thread); each one has its own recent-turns memory and its own items-in-play. Empty = the default conversation. */
+export async function handleOwnerText(ctx: Ctx, textIn: string, sourceId: string = randomUUID(), images: Upload[] = [], convo = ''): Promise<string> {
+  const reply = await handleText(ctx, textIn, sourceId, images, convo);
+  if (textIn.trim() && reply) { try { rememberExchange(ctx, textIn.trim(), reply, convo); } catch { /* the memory of the last few turns is a convenience */ } }
   return reply;
 }
 
-async function handleText(ctx: Ctx, textIn: string, sourceId: string, images: Upload[]): Promise<string> {
+async function handleText(ctx: Ctx, textIn: string, sourceId: string, images: Upload[], convo: string): Promise<string> {
   const text = textIn.trim();
   if (!text && !images.length) return HELP;
   let m: RegExpExecArray | null;
-  if (images.length) return runAgent(ctx, text, sourceId, images);   // pictures always go to the agent with the words
+  if (images.length) return runAgent(ctx, text, sourceId, images, undefined, convo);   // pictures always go to the agent with the words
 
   // Exact commands only (the whole message is the command): instant, no model. Anything else is the agent's to understand.
   if (/^(help|\?)$/i.test(text)) return HELP;
@@ -73,5 +74,5 @@ async function handleText(ctx: Ctx, textIn: string, sourceId: string, images: Up
   if ((m = /^test connector\s+(\S+)$/i.exec(text))) return testConnector(ctx, m[1]);
   if ((m = /^enable connector\s+(\S+)$/i.exec(text))) return enableConnector(ctx, m[1]);
   if ((m = /^connector:?\s+([\s\S]+)$/i.exec(text))) return proposeConnector(ctx, m[1]);
-  return runAgent(ctx, (m = /^ask:?\s+(.+)$/is.exec(text)) ? m[1] : text, sourceId, []);
+  return runAgent(ctx, (m = /^ask:?\s+(.+)$/is.exec(text)) ? m[1] : text, sourceId, [], undefined, convo);
 }
