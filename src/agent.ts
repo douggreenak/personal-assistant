@@ -163,8 +163,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    name: 'code_control', params: 'do: list | create | send | interrupt | start | stop | restart | rename | delete | set_model | set_mode; session?: id, id prefix or part of the title; project?: id or part of the name (for create); title?, model?, mode?, prompt? (first message for create), text? (for send)',
-    description: "Full control of the owner's coding sessions (the Code tab): list projects, app sessions and the terminal sessions under 'This computer' (those can only be sent a message or interrupted), create a session in a project (optionally starting it with a first prompt), send it a message, interrupt, start, stop, restart, rename, switch its model or permission mode, or delete it. Use code_agents to see what a session is doing; use this to change things. Refused if untrusted text was read this turn.",
+    name: 'code_control', params: 'do: list | create_project | create | send | interrupt | start | stop | restart | rename | delete | set_model | set_mode; session?: id, id prefix or part of the title; project?: id or part of the name (for create); name?, folder?, clone_url? (for create_project: folder is inside the projects folder and is created if missing; clone_url is an https git URL to clone into it); title?, model?, mode?, prompt? (first message for create), text? (for send)',
+    description: "Full control of the owner's coding sessions (the Code tab): list projects, app sessions and the terminal sessions under 'This computer' (those can only be sent a message or interrupted), create a new project (a folder, new or cloned from git, inside the projects folder), create a session in a project (optionally starting it with a first prompt), send it a message, interrupt, start, stop, restart, rename, switch its model or permission mode, or delete it. Use code_agents to see what a session is doing; use this to change things. Refused if untrusted text was read this turn.",
     async run(s, a) {
       const ctx = s.ctx; if (!ctx.cfg.code.enabled) return 'The Code tab is turned off.';
       const op = str(a.do, 20);
@@ -183,6 +183,12 @@ export const TOOLS: Tool[] = [
         return m.length === 1 ? m[0] : m.length ? `Ambiguous: ${m.map((r) => `"${label(r)}" (${r.id})`).join(', ')}. Use the id.` : `No match for "${q}". Use op list.`;
       };
       try {
+        if (op === 'create_project') {
+          const name = str(a.name, 60); const folder = str(a.folder, 200) || name.replace(/[^\w.\- ]+/g, '').trim().replace(/\s+/g, '-');
+          if (!folder) return 'Give a project name or folder.';
+          const pr = await Code.addProject(ctx, { name, folder, create: true, cloneUrl: str(a.clone_url, 500) || undefined });
+          return `Done: created project "${pr.name}" (${pr.id}) at ${pr.rel || pr.path}${str(a.clone_url) ? ', cloned from the repository' : ''}. Use create to add a session in it.`;
+        }
         if (op === 'create') {
           const pr = find(projects, str(a.project, 120), (p) => p.name); if (typeof pr === 'string') return pr;
           const row = Code.createSession(ctx, pr.id, { title: str(a.title, 80), model: str(a.model, 60), permissionMode: str(a.mode, 30) });
@@ -213,7 +219,7 @@ export const TOOLS: Tool[] = [
           case 'delete': await Code.deleteSession(ctx, se.id); return `Done: deleted session ${nm}.`;
           case 'set_model': await Code.setModel(ctx, se.id, str(a.model, 60)); return `Done: ${nm} now uses ${str(a.model, 60)}.`;
           case 'set_mode': return `Done: ${nm} is now in ${await Code.setMode(ctx, se.id, str(a.mode, 30))}.`;
-          default: return 'do must be list, create, send, interrupt, start, stop, restart, rename, delete, set_model or set_mode.';
+          default: return 'do must be list, create_project, create, send, interrupt, start, stop, restart, rename, delete, set_model or set_mode.';
         }
       } catch (e) { return `Not done yet: ${(e as Error).message}`; }
     },

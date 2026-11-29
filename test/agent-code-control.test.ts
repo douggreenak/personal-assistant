@@ -18,7 +18,10 @@ const tool = TOOLS.find((t) => t.name === 'code_control')!;
 const state = (tainted = false): AgentState => ({ ctx, images: [], sourceId: 't', tainted, reads: [] });
 
 test('agent code_control: create, list, rename, send, delete sessions; refused after untrusted text', { skip: !haveTmux }, async () => {
-  const p = await C.addProject(ctx, { name: 'Billing', folder: 'billing', create: true });
+  assert.match(await tool.run(state(true), { do: 'create_project', name: 'Nope' }) as string, /Refused/);
+  assert.match(await tool.run(state(), { do: 'create_project', name: 'Billing', folder: 'billing' }) as string, /Done: created project "Billing"/);
+  assert.match(await tool.run(state(), { do: 'create_project', name: 'Escape', folder: '../outside' }) as string, /Not done yet: .*outside the projects folder/);
+  const p = C.listProjects(ctx)[0]; assert.equal(p.name, 'Billing'); assert.equal(C.listProjects(ctx).length, 1);
   assert.match(await tool.run(state(), { do: 'list' }) as string, /Billing[\s\S]*no sessions/);
   assert.match(await tool.run(state(true), { do: 'create', project: 'billing' }) as string, /Refused/);
   assert.equal(C.listSessionRows(ctx).length, 0);

@@ -37,7 +37,7 @@ What you type in chat (or Google Chat, or the web UI) is **not** matched against
 | `change_item`, `snooze_item` | direct edits to one item (dropping always asks) |
 | `read_service` | live read-only lookups in connected services |
 | `code_agents` | status of the coding agents in the Code tab |
-| `code_control` | create, send to, interrupt, start, stop, restart, rename, delete coding sessions; switch their model or mode |
+| `code_control` | create projects (new folder or git clone); create, send to, interrupt, start, stop, restart, rename, delete coding sessions; switch their model or mode |
 | `approvals` | list, approve or reject (approve is refused once untrusted text was read in the turn) |
 
 Safety is in the tools, not the wording: changes go through the same policy gate and approval queue, text from mail/files/services is marked untrusted, and after the agent reads any of it, owner-only powers (approving, pre-allowed service writes) are off for that turn. At most 8 steps per message. To add a capability, add an entry to `TOOLS`.
