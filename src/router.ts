@@ -22,7 +22,7 @@ const SCHEMA = { type: 'object', properties: { intent: { type: 'string', enum: [
 /** The last few exchanges with the assistant, so a follow-up ("and the other one?") makes sense. Short, and newest last. */
 export function recentExchange(ctx: Ctx): { q: string; a: string }[] { try { return JSON.parse(kvGet(ctx.db, 'chat.recent') ?? '[]') as { q: string; a: string }[]; } catch { return []; } }
 export function rememberExchange(ctx: Ctx, q: string, a: string): void {
-  const keep = [...recentExchange(ctx), { q: q.slice(0, 300), a: a.slice(0, 500) }].slice(-4); kvSet(ctx.db, 'chat.recent', JSON.stringify(keep));
+  const keep = [...recentExchange(ctx), { q: q.slice(0, 200), a: a.slice(0, 300) }].slice(-2); kvSet(ctx.db, 'chat.recent', JSON.stringify(keep));
 }
 export const exchangeText = (ctx: Ctx): string => recentExchange(ctx).map((e) => `Owner: ${e.q}\nAssistant: ${e.a.replace(/\s+/g, ' ')}`).join('\n');
 
