@@ -393,9 +393,20 @@ export function usageOverview(ctx: Ctx, days = 14) {
 }
 
 let plan: { at: number; data: ReturnType<typeof parseUsageScreen> | null; error?: string } | null = null; let planBusy: Promise<void> | null = null;
-/** Plan limits from Claude Code's own /usage screen (free: it makes no model call). Opens a throw-away tmux session, reads it, closes it. Cached for 5 minutes. */
+/** Plan limits from Claude Code's own /usage screen (free: it makes no model call). Opens a throw-away tmux session, reads it, closes it. Kept for 3 hours: main.ts refreshes it in the background (every minute while sessions work, every 2 hours otherwise), so opening the Usage page is instant. */
+/** Is any managed or terminal Claude Code session working right now? */
+export async function anySessionWorking(ctx: Ctx): Promise<boolean> {
+  if ((await sessionSummaries(ctx)).some((s) => s.state === 'working')) return true;
+  const { discover } = await import('./external.ts'); return (await discover(ctx).catch(() => [])).some((x) => x.state === 'working' && x.session !== 'cc-probe-usage');
+}
+/** Background refresh: re-read the plan limits when they are `busyMs` old while sessions work, or `idleMs` old otherwise. */
+export async function refreshPlanUsage(ctx: Ctx, busyMs = 60_000, idleMs = 2 * 3600_000): Promise<void> {
+  if (!ctx.cfg.code.enabled) return;
+  const age = plan ? Date.now() - plan.at : Infinity; if (age < busyMs - 5000) return;
+  if (age >= idleMs || await anySessionWorking(ctx)) await planUsage(ctx, true);
+}
 export async function planUsage(ctx: Ctx, force = false) {
-  if (plan && !force && Date.now() - plan.at < 300000) return { ...plan, cached: true };
+  if (plan && !force && Date.now() - plan.at < 3 * 3600_000) return { ...plan, cached: true };
   if (!planBusy) planBusy = (async () => {
     const name = 'cc-probe-usage'; let t: Tmux | undefined;
     try {

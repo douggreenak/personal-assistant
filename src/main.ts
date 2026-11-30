@@ -23,7 +23,7 @@ import { processNextReport } from './pipeline.ts';
 import { canopySync } from './sync/canopy.ts';
 import { runConnectors } from './connectors.ts';
 import { nightlyBackupTick } from './backup.ts';
-import { bootResume, restoreManagedQueues } from './code/manager.ts';
+import { bootResume, restoreManagedQueues, refreshPlanUsage } from './code/manager.ts';
 import { restoreExternalQueues } from './code/external.ts';
 import { createHttp } from './http.ts';
 import type { Ctx } from './ctx.ts';
@@ -66,6 +66,7 @@ function every(name: string, ms: number, fn: () => Promise<unknown>, runNow = tr
 const wake = every('worker', 3000, async () => { while (await processNextReport(ctx)) { /* keep draining */ } });
 every('nag', 30_000, () => nagTick(ctx));
 every('usage-prune', 6 * 3600_000, async () => pruneUsage(db), false);
+every('plan-usage', 60_000, () => refreshPlanUsage(ctx));   // Code tab usage: every minute while sessions work, every 2 hours otherwise
 every('approvals', 10_000, () => announcePending(ctx));
 every('connectors', 60_000, () => runConnectors(ctx));
 every('backup', 5 * 60_000, () => nightlyBackupTick(ctx), true);
