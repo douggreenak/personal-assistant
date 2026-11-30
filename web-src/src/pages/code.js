@@ -323,7 +323,7 @@ export default async function code(view) {
 
     // rendering the conversation
     const near = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
-    msgs.addEventListener('scroll', () => { stick = near(); jump.hidden = stick; });
+    { let raf = 0; msgs.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; stick = near(); jump.hidden = stick; }); }, { passive: true }); }
     const fileOf = (i) => String(i.file_path || i.path || i.notebook_path || '');
     const toolBody = (b) => { const i = b.input || {}; const n = b.name;
       if (n === 'Bash') return h('pre', { class: 'code-pre' }, i.command || '');

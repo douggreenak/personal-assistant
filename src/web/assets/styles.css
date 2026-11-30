@@ -312,6 +312,8 @@ html:has(md-dialog[open]) { overflow: hidden; }
 .code-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .code-chat { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .code-msgs { max-height: max(300px, calc(100vh - 400px)); min-height: 200px; }
+/* long conversations: skip layout/paint of off-screen messages (their size is remembered once seen) */
+.code-msgs > .bubble, .code-msgs > .code-tool, .code-msgs > .code-think, .code-msgs > .code-note, .code-msgs > .code-cmdout { content-visibility: auto; contain-intrinsic-size: auto 90px; }
 .code-msgs .bubble { max-width: min(92%, 1200px); animation: none; }   /* no pop-in: it replayed on every message whenever the list was re-laid out */
 .code-bot > :first-child, .code-user > :first-child { margin-top: 0; } .code-bot > :last-child, .code-user > :last-child { margin-bottom: 0; }
 .code-user.cmd code { color: inherit; }
