@@ -6,7 +6,7 @@ import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
 import { parseScreen, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
-import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
+import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
 export const PERMISSION_MODES = ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'] as const;
 export class CodeError extends Error { status = 400; constructor(m: string, status = 400) { super(m); this.status = status; } }
@@ -372,11 +372,11 @@ export function writeUpload(dir: string, data: Buffer, nameIn: string): string {
 }
 
 // ---------- usage ----------
-const scanCache = new Map<string, { sig: string; r: ReturnType<typeof scanUsage> }>();
+const scanCache = new Map<string, { sig: string; st: UsageState; r: ReturnType<typeof scanUsage> }>();
 function usageFor(ctx: Ctx, s: SessionRow, p: ProjectRow) {
   const file = transcriptPath(ctx.cfg.code.configDir, p.path, s.id); if (!file) return { rows: [] as UsageRow[], lastContext: 0, lastModel: '' };
   const st = statSync(file); const sig = `${st.size}:${st.mtimeMs}`; const c = scanCache.get(file);
-  if (c?.sig === sig) return c.r; const r = scanUsage(file, ctx.cfg.tz); scanCache.set(file, { sig, r }); return r;
+  if (c?.sig === sig) return c.r; const state = c?.st ?? newUsageState(); const r = scanUsageInc(file, ctx.cfg.tz, state); scanCache.set(file, { sig, st: state, r }); return r;
 }
 const sum = (rows: UsageRow[]) => rows.reduce((a, r) => ({ input: a.input + r.input, output: a.output + r.output, cacheRead: a.cacheRead + r.cacheRead, cacheWrite: a.cacheWrite + r.cacheWrite, messages: a.messages + r.messages, cost: a.cost + estimateCost(r) }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0, cost: 0 });
 export function sessionUsage(ctx: Ctx, id: string) { const s = getSession(ctx, id); const u = usageFor(ctx, s, getProject(ctx, s.projectId)); return { ...sum(u.rows), context: u.lastContext, model: u.lastModel }; }

@@ -140,27 +140,43 @@ export function readBack(file: string, limit: number, before?: number): { msgs: 
 
 export interface UsageRow { day: string; model: string; input: number; output: number; cacheRead: number; cacheWrite: number; messages: number }
 /** Token usage per day and model. A message is written once per content block with the same usage: count each API message once (the last record wins). */
-export function scanUsage(file: string, tz = 'UTC'): { rows: UsageRow[]; lastContext: number; lastModel: string } {
-  const byMsg = new Map<string, { day: string; model: string; u: Usage }>(); let lastContext = 0, lastModel = '';
-  let text = ''; try { text = readFileUtf8(file); } catch { return { rows: [], lastContext: 0, lastModel: '' }; }
-  for (const line of text.split('\n')) {
-    if (line.includes('"compact_boundary"')) {   // /compact (or auto-compact): the context is now the summary, not the last big reply; the next reply measures it exactly
-      try { const e = JSON.parse(line); if (e.subtype === 'compact_boundary') lastContext = Number(e.compactMetadata?.postTokens ?? 0) || 0; } catch { /* skip */ }
-      continue;
+export interface UsageState { offset: number; byMsg: Map<string, { day: string; model: string; u: Usage }>; lastContext: number; lastModel: string }
+export const newUsageState = (): UsageState => ({ offset: 0, byMsg: new Map(), lastContext: 0, lastModel: '' });
+/** Incremental: reads only the complete lines added since `st.offset` (a 45 MB transcript is not re-parsed, and the event loop not blocked, every time it grows). */
+export function scanUsageInc(file: string, tz: string, st: UsageState): { rows: UsageRow[]; lastContext: number; lastModel: string } {
+  try {
+    const size = statSync(file).size; if (size < st.offset) Object.assign(st, newUsageState());   // file was replaced
+    if (size > st.offset) {
+      const fd = openSync(file, 'r');
+      try {
+        while (st.offset < size) {
+          const len = Math.min(size - st.offset, 8_000_000); const buf = Buffer.alloc(len); readSync(fd, buf, 0, len, st.offset);
+          const nl = buf.lastIndexOf(0x0a); if (nl < 0) { if (len < size - st.offset) { st.offset += len; continue; } break; }   // (a half-written last line waits)
+          for (const line of buf.subarray(0, nl).toString('utf8').split('\n')) {
+            if (line.includes('"compact_boundary"')) {   // /compact (or auto-compact): the context is now the summary, not the last big reply; the next reply measures it exactly
+              try { const e = JSON.parse(line); if (e.subtype === 'compact_boundary') st.lastContext = Number(e.compactMetadata?.postTokens ?? 0) || 0; } catch { /* skip */ }
+              continue;
+            }
+            if (!line.includes('"usage"')) continue;
+            try { const e = JSON.parse(line); if (e.type !== 'assistant' || e.isSidechain) continue; const u = usageOf(e.message?.usage); if (!u) continue;
+              const key = String(e.message?.id ?? e.uuid); const model = String(e.message?.model ?? '');
+              if (model.startsWith('<')) continue;   // synthetic messages
+              st.byMsg.set(key, { day: dayIn(String(e.timestamp ?? ''), tz), model, u }); st.lastContext = u.input + u.cacheRead + u.cacheWrite; st.lastModel = model; } catch { /* skip */ }
+          }
+          st.offset += nl + 1;
+        }
+      } finally { closeSync(fd); }
     }
-    if (!line.includes('"usage"')) continue;
-    try { const e = JSON.parse(line); if (e.type !== 'assistant' || e.isSidechain) continue; const u = usageOf(e.message?.usage); if (!u) continue;
-      const key = String(e.message?.id ?? e.uuid); const model = String(e.message?.model ?? '');
-      if (model.startsWith('<')) continue;   // synthetic messages
-      byMsg.set(key, { day: dayIn(String(e.timestamp ?? ''), tz), model, u }); lastContext = u.input + u.cacheRead + u.cacheWrite; lastModel = model; } catch { /* skip */ }
-  }
+  } catch { /* unreadable: report what we have */ }
   const agg = new Map<string, UsageRow>();
-  for (const { day, model, u } of byMsg.values()) {
+  for (const { day, model, u } of st.byMsg.values()) {   // a message is written once per content block with the same usage: count each API message once (the last record wins)
     const k = `${day}|${model}`; const r = agg.get(k) ?? { day, model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0 };
     r.input += u.input; r.output += u.output; r.cacheRead += u.cacheRead; r.cacheWrite += u.cacheWrite; r.messages++; agg.set(k, r);
   }
-  return { rows: [...agg.values()], lastContext, lastModel };
+  return { rows: [...agg.values()], lastContext: st.lastContext, lastModel: st.lastModel };
 }
+/** Token usage per day and model (whole file, once). */
+export function scanUsage(file: string, tz = 'UTC'): { rows: UsageRow[]; lastContext: number; lastModel: string } { return scanUsageInc(file, tz, newUsageState()); }
 import { readFileSync } from 'node:fs';
 /** The calendar day (YYYY-MM-DD) a timestamp falls on in the owner's time zone. */
 const dayIn = (ts: string, tz: string): string => { const d = new Date(ts); if (isNaN(+d)) return ts.slice(0, 10); try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); } catch { return ts.slice(0, 10); } };
