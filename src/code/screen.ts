@@ -1,7 +1,7 @@
 /** Reads the Claude Code terminal screen (text from tmux capture-pane). Everything the structured transcript can't tell us comes from here. */
 export type ScreenState = 'idle' | 'working' | 'permission' | 'dialog' | 'unknown';
 export interface PermissionOption { key: string; label: string; selected: boolean }
-export interface ScreenInfo { state: ScreenState; working?: string; permission?: { question: string; detail: string; options: PermissionOption[] }; mode?: string; hint?: string }
+export interface ScreenInfo { state: ScreenState; working?: string; permission?: { question: string; detail: string; options: PermissionOption[] }; mode?: string; hint?: string; suggestion?: string }
 
 const OPTION = /^\s*(❯|>)?\s*(\d)\.\s+(.+?)\s*$/;
 const RULE = /^[\s─━╌▔▁-]{20,}$/;
@@ -31,6 +31,14 @@ export function parseScreen(text: string): ScreenInfo {
   if (/esc to interrupt/i.test(joined) || working) return { ...info, state: 'working', working: (working ?? '').replace(/^\s*\S\s+/, '').trim() || undefined };
   if (tail.some((l) => /^\s*❯/.test(l)) || modeLine) return { ...info, state: 'idle' };
   return info;
+}
+
+/** Claude Code's grey "prompt suggestion": on an empty prompt, the dim text after the cursor (Tab accepts it in the terminal). `text` is a tmux capture with escapes. */
+export function promptSuggestion(text: string, cursorX: number, cursorY: number): string | undefined {
+  const line = text.replace(/\x1b\[[0-9;:]*m/g, '').split('\n')[cursorY]; if (!line) return undefined;
+  const chars = [...line]; const before = chars.slice(0, cursorX).join('').trim(); if (before !== '❯' && before !== '>') return undefined;   // something is typed already → no suggestion
+  const rest = chars.slice(cursorX).join('').trim(); if (!rest || /^Try "/.test(rest) || rest.length > 500) return undefined;
+  return rest;
 }
 
 export interface UsageSection { label: string; percent: number | null; resets: string }

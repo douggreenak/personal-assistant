@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
-import { parseScreen, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
+import { parseScreen, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
 import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
 export const PERMISSION_MODES = ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'] as const;
@@ -295,6 +295,7 @@ export async function live(ctx: Ctx, id: string, after: number, tail = 0): Promi
   const name = tmuxName(id); const running = await t.has(name);
   const raw = running ? await t.capture(name).catch(() => '') : '';
   const screen = running ? parseScreen(raw) : null;
+  if (screen?.state === 'idle') { const sn = await t.snapshot(name).catch(() => null); const sg = sn && sn.cursorVisible ? promptSuggestion(sn.text, sn.cursorX, sn.cursorY) : undefined; if (sg) screen.suggestion = sg; }
   const file = transcriptPath(ctx.cfg.code.configDir, p.path, id);
   let msgs: Msg[] = [], next = 0, last: string | null = null;
   let start = 0;
