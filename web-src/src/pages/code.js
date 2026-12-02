@@ -452,6 +452,7 @@ export default async function code(view) {
         xt = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', scrollback: 0, convertEol: false, allowProposedApi: true, theme: { background: '#111111', foreground: '#dddddd' }, screenReaderMode: false });
         fit = new FitAddon(); xt.loadAddon(fit); xt.open(termHost);
         xt.onData(termSend);
+        xt.attachCustomWheelEventHandler(() => false);   // the screen has no scrollback: without this xterm turns wheel scrolling into Up/Down keys, which moves the selection in Claude Code's menus
         new ResizeObserver(() => fitTerm()).observe(termHost);
       }
       fitTerm(); pollTerm(); xt.focus();
