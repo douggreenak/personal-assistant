@@ -19,17 +19,14 @@ When something you say or receive is school work, the model attaches a `classHin
 If no class matches, the item is kept locally with a note, so nothing is lost. (Canopy's PowerSchool-synced assignments are read-only apart from "completed", so mentioned assignments become tasks, same as Canopy's own *Quick Add Homework*.)
 
 ## Canopy → alerts (every 15 minutes)
-Each sync reads `/upcoming?days=2`, `/classes`, `/grade-history`, `/tasks?completed=true` and creates **reminders** (which then nag like any other), deduplicated by a stable key so you're never alerted twice for the same thing:
+Each sync reads `/upcoming?days=2`, `/classes`, `/grade-history`, `/tasks?completed=true` and creates **reminders** (which then nag like any other) for tasks you entered yourself. **PowerSchool-synced assignments never become items** (no due, overdue or missing alerts); open ones from before this rule are closed on the next sync, deduplicated by a stable key so you're never alerted twice for the same thing:
 
 | Alert | Trigger | Priority |
 |---|---|---|
-| `Due today/<date>: <class> — <title>` | assignment/task due within 2 days, not completed | normal |
-| `OVERDUE: …` | past due and not completed | high |
-| `Missing in PowerSchool: …` | assignment flagged *missing* | high |
+| `Due <date>: <title>` | Canopy task due within 2 days, not completed | normal |
+| `OVERDUE: …` | Canopy task past due and not completed | high |
 | `Exam <date>: …` | exam in the next 2 days | normal |
 | `Grade drop in <class>: 92.0% → 88.5%` | newest grade snapshot fell by ≥ `CANOPY_GRADE_DROP_PCT` since the last sync (first sync only records a baseline) | high |
-
-**Tasks page:** PowerSchool-assignment alerts (due, overdue, missing) are hidden from the web Tasks/Items list (keys `canopy:ps…`, `canopy:missing:`) but still nag and auto-close.
 
 **Auto-stop:** when an assignment or task is completed in Canopy it drops out of the due/overdue lists, and the matching due, overdue and missing-work reminders are closed on the next sync, so you stop being nagged. Tasks the assistant created that you complete in Canopy are marked done locally too.
 

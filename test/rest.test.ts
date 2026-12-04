@@ -218,7 +218,7 @@ test('connectors: a proposal pointing at an internal host is rejected before any
   assert.equal(listConnectors(ctx).length, 0);
 });
 
-test('Canopy sync: due-soon, overdue, missing and grade-drop alerts; completion in Canopy stops the nagging', async () => {
+test('Canopy sync: PowerSchool assignments never become items; user tasks and grade drops do; completion in Canopy stops the nagging', async () => {
   const state = {
     assignments: [{ id: 'a1', classId: 'c1', className: 'AP Biology', title: 'Lab report', dueDate: '2026-11-25', completed: false, flags: ['missing'] }],
     overdue: [{ id: 'a0', classId: 'c1', className: 'Calculus', title: 'Problem set', dueDate: '2026-11-20', completed: false }],
@@ -235,15 +235,14 @@ test('Canopy sync: due-soon, overdue, missing and grade-drop alerts; completion 
   const { ctx } = makeCtx([]);
   ctx.canopy = new CanopyClient('http://c', 'r', 'w', f);
   let r = await canopySync(ctx);
-  assert.equal(r.created, 3);                                   // due + overdue + missing (no grade alert on first look)
-  assert.equal((await canopySync(ctx)).created, 0);            // deduped
+  assert.equal(r.created, 0);                                   // PowerSchool assignments (due/overdue/missing) are ignored
+  assert.equal(ctx.items.list().length, 0);
   state.grade = 88.5;
   r = await canopySync(ctx);
   assert.equal(r.created, 1);
   assert.ok(ctx.items.list().some((i) => /Grade drop in AP Biology: 92\.0% → 88\.5%/.test(i.title)));
-  state.assignments = []; state.overdue = [];                   // finished in Canopy
+  state.assignments = []; state.overdue = [];
   r = await canopySync(ctx);
-  assert.equal(r.closed, 3);                                    // due, overdue and the missing-work alert
   assert.equal(ctx.items.list({ state: 'open' }).filter((i) => i.externalKey?.startsWith('canopy:due') || i.externalKey?.startsWith('canopy:overdue')).length, 0);
 });
 
