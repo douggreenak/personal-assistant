@@ -358,7 +358,7 @@ export default async function code(view) {
     const queueEl = h('div', { class: 'code-queue' }); let queueSig = '';
     function drawQueue(q) {
       const sig = q.join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
-      clear(queueEl).append(...q.map((t) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting'))));
+      clear(queueEl).append(...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it'); } poll(); } }, icon('delete'))))));
       msgs.append(queueEl); if (q.length && stick) msgs.scrollTop = msgs.scrollHeight;
     }
     /** An option that means "let me say it in words" (Type something, No and tell Claude what to do differently, Other…): a text box opens in the card; Send picks the option, types the words and presses Enter. */

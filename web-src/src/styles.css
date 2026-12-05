@@ -748,3 +748,4 @@ md-dialog { max-height: min(calc(100dvh - 48px), 980px); }
   body.code-page .code-main { padding-right: 0; }
   body.code-page .code-session-head { border-radius: 0; }
 }
+.bubble.queued .queued-del { all: unset; cursor: pointer; display: inline-flex; align-items: center; margin-left: 6px; padding: 2px; border-radius: 50%; } .bubble.queued .queued-del:hover { background: color-mix(in srgb, currentColor 15%, transparent); } .bubble.queued .queued-del .ic { width: 16px; height: 16px; }

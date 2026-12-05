@@ -57,3 +57,12 @@ test('code queue: the database copy tracks the queue (saved, replaced, emptied)'
   const rows = (k: string) => (db.prepare('SELECT text FROM code_queue WHERE key = ? ORDER BY id').all(k) as { text: string }[]).map((r) => r.text);
   assert.deepEqual(rows('s:abc'), ['b']); assert.deepEqual(rows('s:other'), ['z']); st.save([]); assert.deepEqual(rows('s:abc'), []);
 });
+
+test('removeQueued takes a waiting message out so it is never delivered', async () => {
+  const { sendOrQueue, removeQueued, queuedTexts } = await import('../src/code/manager.ts');
+  const busy = async () => ({ state: 'working' }) as never; const sent: string[] = [];
+  await sendOrQueue('t:rm', 'a', busy, async (x) => { sent.push(x); }); await sendOrQueue('t:rm', 'b', busy, async (x) => { sent.push(x); });
+  assert.equal(removeQueued('t:rm', 0, 'wrong'), false);
+  assert.equal(removeQueued('t:rm', 0, 'a'), true);
+  assert.deepEqual(queuedTexts('t:rm'), ['b']); assert.equal(removeQueued('t:rm', 0, 'b'), true); assert.deepEqual(sent, []);
+});

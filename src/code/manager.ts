@@ -186,6 +186,12 @@ export async function sendOrQueue(key: string, text: string, screen: () => Promi
   drain(key, q, screen, deliver, store);
   return q.texts.length;
 }
+/** Takes one waiting message out so it is never sent. Matched by position AND text, so a stale click cannot remove a different message after the queue moved on. */
+export function removeQueued(key: string, index: number, text: string, store?: QueueStore): boolean {
+  const q = waiting.get(key); if (!q || q.texts[index] !== text) return false;
+  q.texts.splice(index, 1); store?.save(q.texts); if (!q.texts.length && !q.draining) waiting.delete(key);
+  return true;
+}
 /** Restores every queue saved in the database (managed sessions here; panes started outside the app via external.ts). */
 export function restoreSavedQueues(ctx: Ctx, kind: 's' | 'x', mk: (id: string) => { screen: () => Promise<ScreenInfo | null>; deliver: (text: string) => Promise<void> }): number {
   let n = 0; let rows: { key: string; text: string }[] = [];
@@ -229,6 +235,7 @@ export function restoreManagedQueues(ctx: Ctx): number {
   return restoreSavedQueues(ctx, 's', (id) => { const name = tmuxName(id);
     return { screen: async () => { const t = tm(ctx); return (await t.has(name)) ? parseScreen(await t.capture(name)) : null; }, deliver: (text) => sendMessage(ctx, id, text) }; });
 }
+export const removeQueuedMessage = (ctx: Ctx, id: string, index: number, text: string): boolean => (getSession(ctx, id), removeQueued('s:' + id, index, text, queueStore(ctx, 's:' + id)));
 /** What the Code tab calls: sends, or queues behind the work in progress. */
 export async function sendOrQueueMessage(ctx: Ctx, id: string, text: string): Promise<number> {
   const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id);
