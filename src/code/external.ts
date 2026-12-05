@@ -101,7 +101,7 @@ export async function send(ctx: Ctx, key: string, textIn: string): Promise<void>
 /** Like send, but waits for Claude to finish when it is busy. Returns how many messages are waiting (0 = sent now). */
 export async function sendOrQueueExternal(ctx: Ctx, key: string, text: string): Promise<number> {
   const x = await target(ctx, key);
-  return sendOrQueue('x:' + key, text, async () => ((await x.t.panes()).some((p) => p.pane === x.pane) ? parseScreen(await x.t.capture(x.pane)) : null), () => send(ctx, key, text), queueStore(ctx, 'x:' + key));
+  return sendOrQueue('x:' + key, text, async () => ((await x.t.panes()).some((p) => p.pane === x.pane) ? parseScreen(await x.t.capture(x.pane)) : null), (m) => send(ctx, key, m), queueStore(ctx, 'x:' + key));
 }
 /** After a restart: put the messages that were waiting for panes started outside the app back in line. */
 export const removeQueuedExternal = (ctx: Ctx, key: string, index: number, text: string): boolean => removeQueued('x:' + key, index, text, queueStore(ctx, 'x:' + key));

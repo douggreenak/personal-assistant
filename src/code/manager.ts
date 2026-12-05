@@ -239,7 +239,7 @@ export const removeQueuedMessage = (ctx: Ctx, id: string, index: number, text: s
 /** What the Code tab calls: sends, or queues behind the work in progress. */
 export async function sendOrQueueMessage(ctx: Ctx, id: string, text: string): Promise<number> {
   const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id);
-  return sendOrQueue('s:' + id, text, async () => ((await t.has(name)) ? parseScreen(await t.capture(name)) : null), () => sendMessage(ctx, id, text), queueStore(ctx, 's:' + id));
+  return sendOrQueue('s:' + id, text, async () => ((await t.has(name)) ? parseScreen(await t.capture(name)) : null), (m) => sendMessage(ctx, id, m), queueStore(ctx, 's:' + id));
 }
 /** Esc: stop what Claude is doing right now (the session stays up). */
 export async function interrupt(ctx: Ctx, id: string): Promise<void> {

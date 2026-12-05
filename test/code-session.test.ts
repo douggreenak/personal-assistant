@@ -121,3 +121,15 @@ test('code: a new session starts on Sonnet and skips permission prompts by defau
   assert.equal(s.model, 'sonnet'); assert.equal(s.permissionMode, 'bypassPermissions');
   assert.equal(C.createSession(c2, p.id, { model: 'opus', permissionMode: 'plan' }).model, 'opus');   // explicit choices still win
 });
+
+test('code: several messages queued behind a busy session are each delivered as themselves, once, in order (not the first one repeated)', { skip: !haveTmux }, async () => {
+  const p = await C.addProject(ctx, { name: 'Queue demo', folder: 'qdemo', create: true }); const s = C.createSession(ctx, p.id, { title: 'Queue', permissionMode: 'manual' });
+  await C.startSession(ctx, s.id); await waitFor(async () => (await state(s.id)) === 'idle', 15000, 'idle prompt');
+  await C.sendMessage(ctx, s.id, 'SLOW busy');
+  await waitFor(async () => (await state(s.id)) === 'working', 8000, 'working');
+  assert.equal(await C.sendOrQueueMessage(ctx, s.id, 'alpha'), 1); assert.equal(await C.sendOrQueueMessage(ctx, s.id, 'beta'), 2); assert.equal(await C.sendOrQueueMessage(ctx, s.id, 'gamma'), 3);
+  const echoes = async () => (await C.live(ctx, s.id, 0)).msgs.filter((m) => m.t === 'assistant').flatMap((m) => (m.t === 'assistant' ? m.blocks : [])).map((b) => (b.type === 'text' ? b.text : '')).filter((t) => t.startsWith('Echo: ') && !t.includes('busy'));
+  await waitFor(async () => (await echoes()).length >= 3, 40000, 'three echoes');
+  await new Promise((r) => setTimeout(r, 4000));
+  assert.deepEqual(await echoes(), ['Echo: alpha', 'Echo: beta', 'Echo: gamma']);
+});
