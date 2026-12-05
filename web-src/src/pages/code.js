@@ -309,7 +309,7 @@ export default async function code(view) {
     const KEY_H = 'code-replies-only:' + sid; let only = lsGet(KEY_H) !== '0';   // replies only unless this session was switched to "All activity"
     const onlyBtn = h('button', { class: 'code-only', type: 'button', title: 'Show only Claude\'s replies and your messages — hide tool calls, thinking and commands', onclick: () => { only = !only; lsSet(KEY_H, only ? '1' : '0'); drawOnly(); } });
     const drawOnly = () => { onlyBtn.setAttribute('aria-pressed', String(only)); clear(onlyBtn).append(icon(only ? 'visibility_off' : 'visibility'), h('span', { class: 'lbl' }, only ? 'Replies only' : 'All activity')); onlyBtn.setAttribute('aria-label', only ? 'Replies only (tap to show all activity)' : 'All activity (tap for replies only)'); msgs.classList.toggle('replies-only', only); fillUp(); if (emptyReady) updateEmpty(); if (stick) msgs.scrollTop = msgs.scrollHeight; };
-    const seg = h('div', { class: 'seg' }); const drawSeg = () => clear(seg).append(...[['chat', 'Conversation'], ['term', 'Terminal']].map(([v, l]) => h('button', { 'aria-pressed': String(view === v), 'data-view': v, onclick: () => { view = v; drawSeg(); layout(); if (v === 'term') termShow(); } }, l))); drawSeg();
+    const seg = h('div', { class: 'seg' }); const drawSeg = () => clear(seg).append(...[['chat', 'Conversation'], ['term', 'Terminal']].map(([v, l]) => h('button', { 'aria-pressed': String(view === v), 'data-view': v, onclick: () => { view = v; drawSeg(); layout(); if (v === 'term') termShow(); else { stick = true; jump.hidden = true; msgs.scrollTop = msgs.scrollHeight; requestAnimationFrame(() => { if (stick && view === 'chat') msgs.scrollTop = msgs.scrollHeight; }); } } }, l))); drawSeg();
     const workEl = h('div', { class: 'code-working', role: 'status', hidden: true }, h('span', { class: 'spark' }, '✻'), h('span', { class: 'wlabel' }, 'Working…'));
     const jump = h('button', { type: 'button', class: 'code-jump', hidden: true, 'aria-label': 'Jump to latest', title: 'Jump to latest', onclick: () => { stick = true; msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' }); } }, icon('keyboard_arrow_down'));
     const chatPane = h('div', { class: 'code-chat' }, h('div', { class: 'code-msgs-wrap' }, msgs, jump), workEl, permBox);
@@ -323,6 +323,9 @@ export default async function code(view) {
 
     // rendering the conversation
     const near = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+    // Messages change height after they are placed (images, content-visibility estimates, expanding tools): keep the bottom pinned while following.
+    { const pin = () => { if (stick && view === 'chat' && !chatPane.hidden) msgs.scrollTop = msgs.scrollHeight; }; const ro = new ResizeObserver(pin); ro.observe(msgs); for (const c of msgs.children) ro.observe(c);
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) ro.observe(n); pin(); }).observe(msgs, { childList: true }); }
     { let raf = 0; msgs.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; stick = near(); jump.hidden = stick; }); }, { passive: true }); }
     const fileOf = (i) => String(i.file_path || i.path || i.notebook_path || '');
     const toolBody = (b) => { const i = b.input || {}; const n = b.name;
