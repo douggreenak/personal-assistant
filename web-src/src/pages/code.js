@@ -17,7 +17,7 @@ const usd = (n) => '$' + (n < 10 ? n.toFixed(2) : n.toFixed(0));
 const FREE_TEXT = /type something|tell claude what to do|something else|chat about this|^other\b|\bother\b\.?$/i;
 const STATE = { stopped: ['Stopped', ''], idle: ['Ready', 'ok'], working: ['Working', 'warn'], permission: ['Needs you', 'bad'], dialog: ['Needs you', 'bad'], unknown: ['Running', ''] };
 const stateChip = (s, running) => { const [t, c] = running === false ? STATE.stopped : STATE[s] || STATE.unknown; return h('span', { class: 'tag code-state ' + c, 'data-state': running === false ? 'stopped' : s }, t); };
-const route = () => { const m = /^#\/code(?:\/(p|s|u|t|x)(?:\/([\w-]+))?)?/.exec(location.hash) || []; return { kind: m[1] || '', id: m[2] || '' }; };
+const route = () => { const m = /^#\/code(?:\/(p|s|u|t|x|r)(?:\/([\w-]+))?)?/.exec(location.hash) || []; return { kind: m[1] || '', id: m[2] || '' }; };
 const go = (path) => { location.hash = '#/code' + (path ? '/' + path : ''); };
 
 // ---- attachments in the conversation: "@/…/.claude-uploads/file" lines become cards; pictures open in a viewer with a download button ----
@@ -65,7 +65,7 @@ export default async function code(view) {
   // ---- layout like Claude Code on the web: sessions grouped by project on the left, the open session on the right ----
   let curProject = null; const setCur = () => { curProject = r.kind === 'p' ? r.id : r.kind === 's' ? projects.find((p) => p.sessions.some((s) => s.id === r.id))?.id : null; }; setCur();
   const side = h('aside', { class: 'code-side', 'aria-label': 'Sessions' }); const body = h('div', { class: 'code-main' });
-  const layout = h('div', { class: 'code-layout', 'data-pane': ['s', 'u', 't', 'x', 'p'].includes(r.kind) ? 'main' : 'list' }, side, body);
+  const layout = h('div', { class: 'code-layout', 'data-pane': ['s', 'u', 't', 'x', 'p', 'r'].includes(r.kind) ? 'main' : 'list' }, side, body);
   clear(view).append(head(!status.tmux), layout);
   let externals = [];
   let sideSig = '';
@@ -84,7 +84,7 @@ export default async function code(view) {
       h('div', { class: 'code-side-top' }, h('md-filled-tonal-button', { class: 'grow', onclick: () => (list.length === 1 ? newSessionDialog(list[0], status) : list.length ? pickProjectDialog(list) : addProjectDialog()) }, icon('add'), 'New session')),
       h('div', { class: 'code-side-list' }, ...(rows.length ? rows : [h('p', { class: 'muted s', style: 'padding:8px 12px' }, 'No projects yet. Add a folder to start.')]),
         h('button', { class: 'code-addproj', onclick: () => addProjectDialog() }, icon('add'), 'Add project')),
-      h('div', { class: 'code-side-foot' }, h('button', { class: r.kind === 'u' ? 'sel' : '', 'data-nav': 'usage', onclick: () => go('u') }, icon('speed'), 'Usage'), h('button', { class: r.kind === 't' ? 'sel' : '', 'data-nav': 'server', onclick: () => go('t') }, icon('dns'), 'Server')));
+      h('div', { class: 'code-side-foot' }, h('button', { class: r.kind === 'u' ? 'sel' : '', 'data-nav': 'usage', onclick: () => go('u') }, icon('speed'), 'Usage'), h('button', { class: r.kind === 'r' ? 'sel' : '', 'data-nav': 'resources', onclick: () => go('r') }, icon('memory'), 'Resources'), h('button', { class: r.kind === 't' ? 'sel' : '', 'data-nav': 'server', onclick: () => go('t') }, icon('dns'), 'Server')));
   }
   const refreshSide = async () => { try { const [pj, ex] = await Promise.all([api('/code/projects'), api('/code/external').catch(() => ({ sessions: [] }))]); externals = ex.sessions; drawSide(pj.projects); } catch { /* retry */ } };
   drawSide(projects); refreshSide();
@@ -98,8 +98,9 @@ export default async function code(view) {
   let creating = false;   // declared up here: everything below `return cleanup` is only functions, and a `let` there would never be set
   async function renderMain() {
     const tok = ++mainToken; mainTimers.forEach(clearInterval); mainTimers = []; const tm = mainTimers;
-    layout.dataset.pane = ['s', 'u', 't', 'x', 'p'].includes(r.kind) ? 'main' : 'list';
+    layout.dataset.pane = ['s', 'u', 't', 'x', 'p', 'r'].includes(r.kind) ? 'main' : 'list';
   if (r.kind === 'u') usagePage(body, tm);
+  else if (r.kind === 'r') resourcesPage(body, tm);
   else if (r.kind === 't') serverPage(body, status, tm);
   else if (r.kind === 's') await sessionPage(body, r.id, projects, status, tm);
   else if (r.kind === 'x') await sessionPage(body, r.id, projects, status, tm, true);
@@ -191,6 +192,31 @@ export default async function code(view) {
     clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('dns'), 'Running tmux sessions'), h('p', { class: 'muted' }, `Up to ${st.maxSessions} sessions can run at once. They live in the assistant's container: restarting the assistant ends them, and the ones that were running are started again (conversation resumed) afterwards.`), box,
       st.allowBypass ? h('p', { class: 'muted' }, '“Bypass permissions” mode is allowed (Settings → Code).') : ''));
     draw(); tm.push(setInterval(() => { if (!document.hidden && !document.querySelector('md-dialog[open], md-menu[open]')) draw(); }, 4000));
+  }
+
+  // ---- Resources ----
+  function resourcesPage(el, tm) {
+    const GB = (n) => (n / 1073741824).toFixed(n >= 1.07e10 ? 0 : 1) + ' GB'; const pc = (n) => Math.max(0, Math.min(100, Math.round(n)));
+    const meter = (label, pct, detail) => h('div', { class: 'ubar' }, h('div', { class: 'field-row' }, h('div', { class: 't' }, label), h('div', { class: 'muted' }, detail)), h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-label': label }, h('div', { style: `width:${pct}%`, class: pct >= 90 ? 'hot' : '' })));
+    const box = h('div', {}, spinner('Reading stats'));
+    const draw = async () => { let j; try { j = await api('/code/resources'); } catch (e) { clear(box).append(h('div', { class: 'err' }, e.message)); return; }
+      const m = j.mem, used = m.total - m.available, parts = [];
+      parts.push(h('h3', {}, 'CPU'), meter(`${j.cpu.threads} threads`, pc(j.cpu.percent), j.cpu.percent + '%'), h('div', { class: 'help' }, `${j.cpu.model} · load ${j.cpu.load.map((x) => x.toFixed(2)).join(' / ')}`));
+      if (j.cpu.perCore.length > 1) parts.push(h('div', { class: 'res-cores' }, ...j.cpu.perCore.map((c, i) => h('div', { class: 'res-core', title: `Thread ${i}: ${c}%` }, h('div', { style: `height:${pc(c)}%`, class: c >= 90 ? 'hot' : '' })))));
+      parts.push(h('h3', {}, 'Memory'), meter('RAM', pc((used / m.total) * 100), `${GB(used)} of ${GB(m.total)}`));
+      if (m.swapTotal) parts.push(meter('Swap', pc(((m.swapTotal - m.swapFree) / m.swapTotal) * 100), `${GB(m.swapTotal - m.swapFree)} of ${GB(m.swapTotal)}`));
+      for (const g of j.gpus) { parts.push(h('h3', {}, 'GPU'), h('div', { class: 'help' }, g.name));
+        if (g.busy !== null) parts.push(meter('Utilization', pc(g.busy), g.busy + '%'));
+        if (g.memTotal) parts.push(meter('Video memory', pc((g.memUsed / g.memTotal) * 100), `${GB(g.memUsed)} of ${GB(g.memTotal)}`));
+        if (g.clock !== null && g.clockMax) parts.push(meter('Clock', pc((g.clock / g.clockMax) * 100), `${g.clock} of ${g.clockMax} MHz`));
+        if (g.temp !== null) parts.push(h('div', { class: 's muted' }, `Temperature ${g.temp} °C`));
+        if (g.busy === null && !g.memTotal) parts.push(h('div', { class: 'help' }, 'This GPU does not report utilization without root access, so only its clock is shown.')); }
+      parts.push(h('h3', {}, 'Disk'), ...j.disks.map((d) => meter(d.path, pc(((d.total - d.free) / d.total) * 100), `${GB(d.total - d.free)} of ${GB(d.total)}`)));
+      const up = j.uptime, days = Math.floor(up / 86400), hrs = Math.floor((up % 86400) / 3600);
+      parts.push(h('h3', {}, 'Other'), h('div', { class: 's' }, 'Up ' + (days ? days + ' d ' : '') + hrs + ' h'), ...(j.temps.length ? [h('div', { class: 's' }, 'Temperatures: ' + j.temps.map((t) => `${t.label} ${t.c} °C`).join(' · '))] : []));
+      clear(box).append(...parts); };
+    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('memory'), 'Server resources'), box));
+    draw(); tm.push(setInterval(() => { if (!document.hidden) draw(); }, 2000));
   }
 
   // ---- Usage ----

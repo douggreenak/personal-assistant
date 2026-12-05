@@ -1,5 +1,6 @@
 import * as C from './manager.ts';
 import * as X from './external.ts';
+import { resources } from './resources.ts';
 import { ALLOWED_KEYS } from './tmux.ts';
 import { makeTmux } from './tmux.ts';
 import type { Ctx } from '../ctx.ts';
@@ -70,6 +71,7 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if ((m = /^\/code\/sessions\/([\w-]+)\/upload$/.exec(path)) && method === 'POST') return ok({ path: C.saveUpload(ctx, m[1], await h.body(51 * 1024 * 1024), query.get('name') ?? 'file') });
     if (path === '/code/file' && method === 'GET') { const f = uploadedFile(query.get('path') ?? ''); h.raw(f.data, f.type); return true; }
     if (path === '/code/usage' && method === 'GET') return ok(C.usageOverview(ctx, Math.min(90, Math.max(1, Number(query.get('days') ?? 14) || 14))));
+    if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
     if (path === '/code/usage/plan' && method === 'GET') return ok(await C.planUsage(ctx, query.get('force') === '1'));
     if (path === '/code/external' && method === 'GET') return ok({ sessions: (await X.discover(ctx)).map(({ socket, ...e }) => ({ ...e, socketName: socket.split('/').pop() })) });
     if ((m = /^\/code\/external\/([\w-]+)\/(info|live|history|upload|send|unqueue|keys|screen|term|input|output|commands|usage)$/.exec(path))) {
