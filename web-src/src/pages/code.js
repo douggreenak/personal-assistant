@@ -197,20 +197,23 @@ export default async function code(view) {
   // ---- Resources ----
   function resourcesPage(el, tm) {
     const GB = (n) => (n / 1073741824).toFixed(n >= 1.07e10 ? 0 : 1) + ' GB'; const pc = (n) => Math.max(0, Math.min(100, Math.round(n)));
-    const meter = (label, pct, detail) => h('div', { class: 'ubar' }, h('div', { class: 'field-row' }, h('div', { class: 't' }, label), h('div', { class: 'muted' }, detail)), h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-label': label }, h('div', { style: `width:${pct}%`, class: pct >= 90 ? 'hot' : '' })));
+    const lvl = (n) => (n >= 90 ? 'hot' : n >= 70 ? 'warm' : '');
+    const meter = (label, pct, detail) => h('div', { class: 'ubar' }, h('div', { class: 'field-row' }, h('div', { class: 't' }, label), h('div', { class: 'muted' }, detail)), h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-label': label }, h('div', { style: `width:${pct}%`, class: lvl(pct) })));
     const box = h('div', {}, spinner('Reading stats'));
     const draw = async () => { let j; try { j = await api('/code/resources'); } catch (e) { clear(box).append(h('div', { class: 'err' }, e.message)); return; }
       const m = j.mem, used = m.total - m.available, parts = [];
       parts.push(h('h3', {}, 'CPU'), meter(`${j.cpu.threads} threads`, pc(j.cpu.percent), j.cpu.percent + '%'), h('div', { class: 'help' }, `${j.cpu.model} · load ${j.cpu.load.map((x) => x.toFixed(2)).join(' / ')}`));
-      if (j.cpu.perCore.length > 1) parts.push(h('div', { class: 'res-cores' }, ...j.cpu.perCore.map((c, i) => h('div', { class: 'res-core', title: `Thread ${i}: ${c}%` }, h('div', { style: `height:${pc(c)}%`, class: c >= 90 ? 'hot' : '' })))));
+      if (j.cpu.perCore.length > 1) parts.push(h('div', { class: 'res-cores' }, ...j.cpu.perCore.map((c, i) => h('div', { class: 'res-core', title: `Thread ${i}: ${c}%` }, h('div', { style: `height:${pc(c)}%`, class: lvl(c) })))));
       parts.push(h('h3', {}, 'Memory'), meter('RAM', pc((used / m.total) * 100), `${GB(used)} of ${GB(m.total)}`));
       if (m.swapTotal) parts.push(meter('Swap', pc(((m.swapTotal - m.swapFree) / m.swapTotal) * 100), `${GB(m.swapTotal - m.swapFree)} of ${GB(m.swapTotal)}`));
       for (const g of j.gpus) { parts.push(h('h3', {}, 'GPU'), h('div', { class: 'help' }, g.name));
-        if (g.busy !== null) parts.push(meter('Utilization', pc(g.busy), g.busy + '%'));
+        if (g.busy !== null) parts.push(meter(g.engines ? 'Busiest engine' : 'Utilization', pc(g.busy), g.busy + '%'));
+        if (g.engines) parts.push(...Object.entries(g.engines).map(([k, v]) => meter(k.replace(/\/3D$/, ' 3D'), pc(v), v + '%')));
+        if (g.power) parts.push(h('div', { class: 's muted' }, `GPU power ${g.power.toFixed(1)} W`));
         if (g.memTotal) parts.push(meter('Video memory', pc((g.memUsed / g.memTotal) * 100), `${GB(g.memUsed)} of ${GB(g.memTotal)}`));
         if (g.clock !== null && g.clockMax) parts.push(meter('Clock', pc((g.clock / g.clockMax) * 100), `${g.clock} of ${g.clockMax} MHz`));
         if (g.temp !== null) parts.push(h('div', { class: 's muted' }, `Temperature ${g.temp} °C`));
-        if (g.busy === null && !g.memTotal) parts.push(h('div', { class: 'help' }, 'This GPU does not report utilization without root access, so only its clock is shown.')); }
+        if (g.busy === null && !g.memTotal && !g.engines) parts.push(h('div', { class: 'help' }, 'Utilization is not available for this GPU, so only its clock is shown.')); }
       parts.push(h('h3', {}, 'Disk'), ...j.disks.map((d) => meter(d.path, pc(((d.total - d.free) / d.total) * 100), `${GB(d.total - d.free)} of ${GB(d.total)}`)));
       const up = j.uptime, days = Math.floor(up / 86400), hrs = Math.floor((up % 86400) / 3600);
       parts.push(h('h3', {}, 'Other'), h('div', { class: 's' }, 'Up ' + (days ? days + ' d ' : '') + hrs + ' h'), ...(j.temps.length ? [h('div', { class: 's' }, 'Temperatures: ' + j.temps.map((t) => `${t.label} ${t.c} °C`).join(' · '))] : []));

@@ -22,6 +22,9 @@ services:
       # Use the SAME absolute path for both (e.g. /home/you) and projects keep their real paths, so tmux sessions, git and logs match the host.
       - ${CODE_DIR:-./workspace}:${CODE_MOUNT:-/workspace}
       # - /mnt/smb/share:/index/share:ro          # your SMB share, mounted on the host, read-only; then INDEX_PATHS=/index
+    cap_add: [PERFMON]                           # lets intel_gpu_top read GPU counters (the Code tab's Resources page)
+    devices: ["/dev/dri:/dev/dri"]
+    group_add: ["${VIDEO_GID:-44}", "${RENDER_GID:-993}"]
     ports: ["${BIND_ADDR:-127.0.0.1}:8090:8090"]
     depends_on: [whisper]
   whisper:                                       # OpenAI-compatible speech-to-text, CPU, local. Verify the image name when you first pull it.

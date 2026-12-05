@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statfsSync } from 'node:fs';
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { cpus, loadavg } from 'node:os';
 
 /** Host resource stats for the Code tab (read from /proc and /sys, which show the whole machine even inside the container). */
@@ -50,7 +50,7 @@ function temps() {
 
 function disk(path: string) { try { const s = statfsSync(path); return { path, total: s.blocks * s.bsize, free: s.bavail * s.bsize }; } catch { return null; } }
 
-type Gpu = { name: string; busy: number | null; memUsed: number | null; memTotal: number | null; clock: number | null; clockMax: number | null; temp: number | null };
+type Gpu = { engines?: Record<string, number>; power?: number | null; name: string; busy: number | null; memUsed: number | null; memTotal: number | null; clock: number | null; clockMax: number | null; temp: number | null };
 let nv: { at: number; v: Gpu[] } = { at: 0, v: [] };
 function nvidia(): Promise<Gpu[]> {
   if (Date.now() - nv.at < 1500) return Promise.resolve(nv.v);
@@ -61,6 +61,37 @@ function nvidia(): Promise<Gpu[]> {
     });
   });
 }
+
+/** intel_gpu_top streams JSON samples; keep one running only while the Resources page is being read. */
+type IntelSample = { busy: number; engines: Record<string, number>; power: number | null; mhz: number | null; rc6: number | null };
+let igt: { proc: ChildProcess | null; sample: IntelSample | null; seen: number; failed: boolean } = { proc: null, sample: null, seen: 0, failed: false };
+function startIntel() {
+  if (igt.proc || igt.failed) return;
+  let proc: ChildProcess;
+  try { proc = spawn('intel_gpu_top', ['-J', '-s', '1000'], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch { igt.failed = true; return; }
+  igt.proc = proc; let buf = '', depth = 0, start = -1, inStr = false, esc = false, i0 = 0;
+  proc.stdout!.on('data', (d: Buffer) => {
+    buf += d.toString();
+    for (let i = i0; i < buf.length; i++) {
+      const ch = buf[i];
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true; else if (ch === '{') { if (depth++ === 0) start = i; }
+      else if (ch === '}' && --depth === 0 && start >= 0) {
+        try {
+          const j = JSON.parse(buf.slice(start, i + 1)); const engines: Record<string, number> = {};
+          for (const [k, v] of Object.entries<{ busy?: number }>(j.engines ?? {})) engines[k.replace(/\/\d+$/, '')] = Math.round(v.busy ?? 0);
+          igt.sample = { busy: Math.max(0, ...Object.values(engines)), engines, power: j.power?.GPU ?? null, mhz: j.frequency?.actual ?? null, rc6: j.rc6?.value ?? null };
+        } catch { /* partial or malformed sample */ }
+        buf = buf.slice(i + 1); i = -1; start = -1;
+      }
+    }
+    i0 = 0;
+  });
+  proc.on('exit', (code) => { igt.proc = null; igt.sample = null; if (code !== 0 && !igt.seen) igt.failed = true; if (code !== 0) setTimeout(() => { igt.failed = false; }, 60000); });
+  proc.on('error', () => { igt.proc = null; igt.failed = true; });
+}
+setInterval(() => { if (igt.proc && Date.now() - igt.seen > 10000) { igt.proc.kill(); igt.proc = null; igt.sample = null; } }, 5000).unref();
+function intelSample(): IntelSample | null { igt.seen = Date.now(); startIntel(); return igt.sample; }
 const PCI: Record<string, string> = { '0x8086': 'Intel', '0x1002': 'AMD', '0x10de': 'NVIDIA' };
 function sysfsGpus(skipNvidia: boolean): Gpu[] {
   const out: Gpu[] = [];
@@ -72,6 +103,7 @@ function sysfsGpus(skipNvidia: boolean): Gpu[] {
       try { for (const hm of readdirSync(`${d}/hwmon`)) { const t = num(`${d}/hwmon/${hm}/temp1_input`); if (t !== null) { temp = Math.round(t / 100) / 10; break; } } } catch { /* no hwmon */ }
       const g: Gpu = { name: `${PCI[vendor]} GPU`, busy: num(`${d}/gpu_busy_percent`), memUsed: num(`${d}/mem_info_vram_used`), memTotal: num(`${d}/mem_info_vram_total`), temp,
         clock: num(`/sys/class/drm/${c}/gt_act_freq_mhz`) || num(`/sys/class/drm/${c}/gt_cur_freq_mhz`), clockMax: num(`/sys/class/drm/${c}/gt_max_freq_mhz`) };
+      if (vendor === '0x8086') { const x = intelSample(); if (x) { g.busy = x.busy; g.engines = x.engines; g.power = x.power; if (x.mhz) g.clock = Math.round(x.mhz); } }
       out.push(g);
     }
   } catch { /* none */ }

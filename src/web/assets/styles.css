@@ -751,6 +751,7 @@ md-dialog { max-height: min(calc(100dvh - 48px), 980px); }
 .bubble.queued .queued-del { all: unset; cursor: pointer; display: inline-flex; align-items: center; margin-left: 6px; padding: 2px; border-radius: 50%; } .bubble.queued .queued-del:hover { background: color-mix(in srgb, currentColor 15%, transparent); } .bubble.queued .queued-del .ic { width: 16px; height: 16px; }
 
 .res-cores { display: flex; gap: 3px; height: 48px; margin: 6px 0 14px; } .res-core { flex: 1; background: var(--md-sys-color-surface-container-highest); border-radius: 3px; display: flex; align-items: flex-end; overflow: hidden; } .res-core > div { width: 100%; background: var(--md-sys-color-primary); } .res-core > div.hot { background: var(--md-sys-color-error); }
+.ubar .bar > div.warm { background: #f57c00; } .ubar .bar > div.hot { background: #d32f2f; } .res-core > div.warm { background: #f57c00; } .res-core > div.hot { background: #d32f2f; }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
