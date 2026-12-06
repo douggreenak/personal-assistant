@@ -17,6 +17,7 @@ const usd = (n) => '$' + (n < 10 ? n.toFixed(2) : n.toFixed(0));
 const FREE_TEXT = /type something|tell claude what to do|something else|chat about this|^other\b|\bother\b\.?$/i;
 const STATE = { stopped: ['Stopped', ''], idle: ['Ready', 'ok'], working: ['Working', 'warn'], permission: ['Needs you', 'bad'], dialog: ['Needs you', 'bad'], unknown: ['Running', ''] };
 const stateChip = (s, running) => { const [t, c] = running === false ? STATE.stopped : STATE[s] || STATE.unknown; return h('span', { class: 'tag code-state ' + c, 'data-state': running === false ? 'stopped' : s }, t); };
+const touch = matchMedia('(pointer: coarse)').matches;   // phones: don't pop the keyboard up on its own
 const route = () => { const m = /^#\/code(?:\/(p|s|u|t|x|r)(?:\/([\w-]+))?)?/.exec(location.hash) || []; return { kind: m[1] || '', id: m[2] || '' }; };
 const go = (path) => { location.hash = '#/code' + (path ? '/' + path : ''); };
 
@@ -313,7 +314,7 @@ export default async function code(view) {
     document.addEventListener('keydown', window.__codeKeys, true);
 
     // header
-    const act = (label, ic, fn, cls = 'md-outlined-button') => h(cls, { onclick: fn, 'aria-label': label, title: label }, icon(ic), h('span', { class: 'lbl' }, label));   // (the label is hidden on phones: icon only)
+    const act = (label, ic, fn, cls = 'md-outlined-button') => h(cls, { onclick: fn, class: 'desk-only', 'aria-label': label, title: label }, icon(ic), h('span', { class: 'lbl' }, label));   // (the label is hidden on phones: icon only)
     const headBtns = h('div', { class: 'code-head-btns' });
     const MODE_NAMES = { manual: 'Manual — ask for everything', acceptEdits: 'Accept edits automatically', auto: 'Auto — Claude judges risk', plan: 'Plan only — no changes', dontAsk: "Don't ask", bypassPermissions: 'Bypass permissions (no prompts)' };
     const MODE_SHORT = { manual: 'Ask first', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', dontAsk: "Don't ask", bypassPermissions: 'Bypass' };
@@ -329,9 +330,11 @@ export default async function code(view) {
           if (model.value) { const r = await guarded(() => api(`/code/sessions/${sid}/model`, { method: 'POST', body: { model: model.value } }), 'Switching model…'); if (!r) return; s.model = model.value; }
           close(); poll(); } }, 'Apply')] });
     }
+    const phone = matchMedia('(max-width: 600px)'); phone.addEventListener?.('change', () => drawHead());
+    const stopSession = async () => { if (await confirmDialog('Stop this session?', 'The tmux session ends. Start it again later and the conversation resumes.', 'Stop')) { await guarded(() => api(`/code/sessions/${sid}/stop`, { method: 'POST' }), 'Stopped'); poll(); } };
     const drawHead = () => { if (ext) { clear(headBtns).append(chip(running ? 'On this computer' : 'Ended')); return; } clear(headBtns).append(running ? act('Settings', 'tune', settingsDialog) : '', running ? act('Stop', 'stop', async () => { if (await confirmDialog('Stop this session?', 'The tmux session ends. Start it again later and the conversation resumes.', 'Stop')) { await guarded(() => api(`/code/sessions/${sid}/stop`, { method: 'POST' }), 'Stopped'); poll(); } }) : startBtn,
       h('md-icon-button', { id: 'sessMenu', 'aria-label': 'More' }, icon('more_horiz')));
-      menu(headBtns.querySelector('#sessMenu'), [['Restart', async () => { await guarded(() => api(`/code/sessions/${sid}/restart`, { method: 'POST' }), 'Restarted'); poll(); }], ['Rename', () => renameDialog('Rename session', title, (n) => api('/code/sessions/' + sid, { method: 'PATCH', body: { title: n } }), () => { titleEl.textContent = title = ''; location.reload(); })],
+      menu(headBtns.querySelector('#sessMenu'), [...(phone.matches && running ? [['Settings', settingsDialog], ['Stop session', stopSession]] : []), ['Restart', async () => { await guarded(() => api(`/code/sessions/${sid}/restart`, { method: 'POST' }), 'Restarted'); poll(); }], ['Rename', () => renameDialog('Rename session', title, (n) => api('/code/sessions/' + sid, { method: 'PATCH', body: { title: n } }), () => { titleEl.textContent = title = ''; location.reload(); })],
         ['Delete session', async () => { if (await confirmDialog('Delete this session?', 'It is stopped and removed from the list. The conversation file stays on disk.', 'Delete')) { await guarded(() => api('/code/sessions/' + sid, { method: 'DELETE' }), 'Deleted'); go('p/' + p.id); } }]]); };
     // "Replies only": hides tool cards, thinking, slash commands and their output (remembered per session in this browser)
     let emptyReady = false;   // set once the chat's empty-state element exists
@@ -404,7 +407,7 @@ export default async function code(view) {
       card.append(row); setTimeout(() => { row.scrollIntoView({ block: 'nearest' }); f.focus(); }, 60);
     }
     function drawLive(l) {
-      const wasRunning = running; running = l.running; scr = l.screen; setSuggestion(l.screen?.state === 'idle' ? l.screen.suggestion : ''); if (running && !wasRunning && view === 'chat') setTimeout(() => ta.focus({ preventScroll: true }), 150); const sc = l.screen?.state || 'stopped';
+      const wasRunning = running; running = l.running; scr = l.screen; setSuggestion(l.screen?.state === 'idle' ? l.screen.suggestion : ''); if (running && !wasRunning && view === 'chat' && !touch) setTimeout(() => ta.focus({ preventScroll: true }), 150); const sc = l.screen?.state || 'stopped';
       clear(stateEl).append(stateChip(sc, running)); if (running !== wasRunning || !headBtns.childElementCount) drawHead(); layout();   // not on every poll: redrawing rebuilds the ⋯ menu and closes it
       infoEl.title = infoEl.textContent = [scr?.working && '✻ ' + scr.working, scr?.mode, l.lastActivity && 'last activity ' + ago(l.lastActivity)].filter(Boolean).join(' · ');
       // permission question / dialog
@@ -498,6 +501,6 @@ export default async function code(view) {
     
     await poll(); usageInfo(); setTimeout(() => { msgs.scrollTop = msgs.scrollHeight; }, 50);
     tm.push(setInterval(poll, 800), setInterval(pollTerm, 400), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));
-    if (running) setTimeout(() => ta.focus({ preventScroll: true }), 100);
+    if (running && !touch) setTimeout(() => ta.focus({ preventScroll: true }), 100);
   }
 }

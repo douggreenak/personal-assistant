@@ -752,3 +752,58 @@ md-dialog { max-height: min(calc(100dvh - 48px), 980px); }
 
 .res-cores { display: flex; gap: 3px; height: 48px; margin: 6px 0 14px; } .res-core { flex: 1; background: var(--md-sys-color-surface-container-highest); border-radius: 3px; display: flex; align-items: flex-end; overflow: hidden; } .res-core > div { width: 100%; background: var(--md-sys-color-primary); } .res-core > div.hot { background: var(--md-sys-color-error); }
 .ubar .bar > div.warm { background: #f57c00; } .ubar .bar > div.hot { background: #d32f2f; } .res-core > div.warm { background: #f57c00; } .res-core > div.hot { background: #d32f2f; }
+
+/* ===== Phone: Code tab touch pass — scrolling, tap targets, keyboard, vertical room ===== */
+body.code-page { overscroll-behavior-y: contain; }               /* pulling down at the top of the chat no longer reloads the page */
+.code-msgs, .code-side-list, .code-perm, .code-cmds, .code-folders, .code-pre { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.code-msgs .bubble.bot pre, .code-pre { overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
+body.code-page button, body.code-page md-icon-button, body.code-page md-text-button, body.code-page md-outlined-button, body.code-page md-filled-button, body.code-page md-filled-tonal-button, body.code-page md-assist-chip, body.code-page summary, body.code-page .row, body.code-page .code-srow { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+
+@media (pointer: coarse) {
+  .code-srow { min-height: 48px; padding: 11px 14px; }
+  .code-proj-name { min-height: 44px; }
+  .code-addproj, .code-side-foot button { min-height: 48px; }
+  .code-tool summary { min-height: 44px; padding: 8px 12px; }
+  .code-think summary { min-height: 40px; display: flex; align-items: center; }
+  .code-copy, .code-copy-msg { width: 36px; height: 36px; opacity: .75; }
+  .code-msgs .bubble.bot .code-copy-msg { top: auto; right: auto; bottom: -36px; left: -8px; background: none; }   /* under the reply, not on top of its text */
+  .code-msgs .bubble.bot:has(.code-copy-msg) { margin-bottom: 30px; }
+  .code-older { min-height: 40px; padding: 8px 16px; }
+  .code-cmds button { min-height: 48px; }
+  .code-only, .code-pill { min-height: 36px; }
+  .seg button { min-height: 40px; }
+  .code-perm-btns md-filled-button, .code-perm-btns md-outlined-button { --md-filled-button-container-height: 44px; --md-outlined-button-container-height: 44px; }
+  .code-jump { width: 44px; height: 44px; }
+  .term-keys md-outlined-button { --md-outlined-button-container-height: 40px; }
+  .code-file button { width: 32px; height: 32px; }
+  .queued-del { min-width: 36px; min-height: 36px; }
+}
+
+@media (max-width: 600px) {
+  /* quick keys: one row that scrolls sideways instead of wrapping onto two or three rows */
+  .code-quick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 0; padding-bottom: 2px; }
+  .code-quick::-webkit-scrollbar { display: none; } .code-quick > * { flex: none; }
+  .code-composer { padding: 8px 8px 6px 14px; border-radius: 22px; }
+  .code-session-head .code-meta { display: none; }                  /* the project name is one tap away; the title gets the room */
+  .code-head-btns .desk-only { display: none; }                      /* Settings / Stop live in the ⋯ menu on a phone */
+  .code-msgs { padding-inline: 0; }
+  .code-session-head .code-chips { display: none; }                 /* context ring: lives on the Usage page on a phone */
+  /* header: row 1 = back · title · ⋯ ; row 2 = state · view switch · replies-only */
+  .code-session-head > .code-ph { flex-wrap: wrap; row-gap: 4px; }
+  .code-session-head .code-head-right, .code-session-head .code-head-btns { display: contents; }
+  .code-session-head .code-ph::after { content: ''; order: 3; flex: 0 0 100%; height: 0; }
+  .code-session-head .code-ph > div[style] { order: 1; }
+  .code-head-btns > * { order: 2; }
+  .code-head-right > :not(.code-head-btns) { order: 4; flex: none; }
+  .code-head-right .seg { margin-left: auto; } .code-head-right .seg button { padding: 6px 12px; min-height: 36px; font-size: .85rem; }
+  .code-head-right .code-only { padding: 4px 8px; min-height: 36px; }
+  .code-msgs .bubble.me { max-width: 88%; }
+  /* the whole session screen: no top bar (back arrow is in the header), and the keyboard gets the room the bottom bar had */
+  body.code-page:has(.code-chat) .topbar { display: none; }
+  body.code-page:has(.code-chat) main { padding-top: max(8px, env(safe-area-inset-top)); }
+  body.code-page .code-layout[data-pane=main]:has(.code-chat) { height: calc(100dvh - max(8px, env(safe-area-inset-top)) - var(--navh, 82px) - env(safe-area-inset-bottom) - 6px); }
+  body.code-page:has(.code-composer textarea:focus) .bottom-nav { display: none; }
+  body.code-page:has(.code-composer textarea:focus) .code-layout[data-pane=main]:has(.code-chat) { height: calc(100dvh - max(8px, env(safe-area-inset-top)) - 8px); }
+  body.code-page:has(.code-composer textarea:focus) .code-main > .code-quick { display: none; }
+}
+@media (max-width: 400px) { .code-side-foot button { min-width: 0; padding: 10px 4px; gap: 4px; font-size: .8rem; } .code-side-foot .ic { width: 20px; height: 20px; } }   /* Usage · Resources · Server fit a 320 px screen */
