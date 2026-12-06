@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { legacyReminder } from './helpers.ts';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,7 +42,7 @@ test('nagging: repeats on schedule until acknowledged, holds during quiet hours,
   let now = new Date('2026-11-25T20:00:00Z'); // 11:00 AKST
   const { ctx, notify } = makeCtx([], { now });
   ctx.now = () => now;
-  const { item } = ctx.items.create({ kind: 'reminder', explicit: true, title: 'Order SDI cables', dueAt: now.toISOString() });
+  const item = legacyReminder(ctx, { title: 'Order SDI cables', dueAt: now.toISOString() });
   assert.equal(await nagTick(ctx), 1);
   assert.equal(await nagTick(ctx), 0);                                  // not due again yet
   now = new Date(now.getTime() + 15 * 60000); assert.equal(await nagTick(ctx), 1);
@@ -56,8 +57,8 @@ test('nagging: repeats on schedule until acknowledged, holds during quiet hours,
 
   // quiet hours: 23:00 local
   now = new Date('2026-11-25T08:00:00Z');
-  const a = ctx.items.create({ kind: 'reminder', explicit: true, title: 'quiet one', dueAt: now.toISOString() }).item;
-  const u = ctx.items.create({ kind: 'reminder', explicit: true, title: 'urgent one', dueAt: now.toISOString(), priority: 'urgent' }).item;
+  const a = legacyReminder(ctx, { title: 'quiet one', dueAt: now.toISOString() });
+  const u = legacyReminder(ctx, { title: 'urgent one', dueAt: now.toISOString(), priority: 'urgent' });
   const before = notify.sent.length;
   assert.equal(await nagTick(ctx), 1);
   assert.match(notify.sent[before].text, /urgent one/);
@@ -71,7 +72,7 @@ test('snooze parsing and effect', () => {
   assert.equal(parseSnooze('30 min', now, 'America/Anchorage', q)!.toISOString(), '2026-11-25T20:30:00.000Z');
   assert.equal(parseSnooze('whenever', now, 'America/Anchorage', q), null);
   const { ctx } = makeCtx([]);
-  const { item } = ctx.items.create({ kind: 'reminder', explicit: true, title: 'x' });
+  const item = legacyReminder(ctx, { title: 'x' });
   assert.equal(snooze(ctx, item, new Date('2026-12-01T00:00:00Z')).nextNagAt, '2026-12-01T00:00:00.000Z');
 });
 
@@ -278,10 +279,10 @@ test('search + Q&A: indexes files and messages, answers with citations, refuses 
 test('chat commands: open, approvals, ack/snooze/done by short id, questions vs captures', async () => {
   const { ctx } = makeCtx((req) => (/Question:/.test(req.prompt) ? { answer: 'ok', cited: [] } : { actions: [{ op: 'create', kind: 'reminder', title: 'Order SDI cables', dueAt: '2026-11-26T09:00', confidence: 0.9, flags: [], why: '' }] }));
   const reply = await handleOwnerText(ctx, 'remind me to order SDI cables tomorrow morning');
-  assert.match(reply, /Done: Reminder: Order SDI cables/);
+  assert.match(reply, /Done: Task: Order SDI cables/);
   const list = await handleOwnerText(ctx, "what's open");
   const id = /\[([0-9a-f]{6})\]/.exec(list)![1];
-  assert.match(list, /Reminders/);
+  assert.match(list, /Tasks/);
   assert.match(await handleOwnerText(ctx, `snooze ${id} 2h`), /Snoozed/);
   assert.match(await handleOwnerText(ctx, `snooze ${id} blah`), /didn't understand/);
   assert.match(await handleOwnerText(ctx, `ack ${id}`), /Done: Order SDI cables/);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeCtx } from './helpers.ts';
+import { makeCtx, legacyReminder } from './helpers.ts';
 import { storeMessage, processNext } from '../src/pipeline.ts';
 import { nagTick } from '../src/nag.ts';
 import { canopySync } from '../src/sync/canopy.ts';
@@ -8,27 +8,26 @@ import { canopySync } from '../src/sync/canopy.ts';
 const act = (o: Record<string, unknown>) => ({ confidence: 0.9, flags: [], why: 'test', ...o });
 const NOW = new Date('2026-11-24T20:00:00Z');
 
-test('no reminders on the assistant\'s own initiative: a reminder made without an owner request is stored as a plain task and never nags', async () => {
-  const { ctx, notify } = makeCtx([], { now: NOW });
-  const { item } = ctx.items.create({ kind: 'reminder', title: 'Do the thing', dueAt: NOW.toISOString() }, 'assistant');
-  assert.equal(item.kind, 'task'); assert.equal(item.nextNagAt, null);
-  assert.equal(await nagTick(ctx), 0); assert.equal(notify.sent.length, 0);
-});
-
-test('no reminders from the capture engine unless the owner asked for one in their own words', async () => {
-  const { ctx } = makeCtx([
-    { actions: [act({ op: 'create', kind: 'reminder', title: 'Pay the electric bill', dueAt: '2026-11-25T09:00' })] },
+test('no reminders exist any more: whatever asks for one (code, AI, web UI) gets a plain task that never nags', async () => {
+  const { ctx, notify } = makeCtx([
     { actions: [act({ op: 'create', kind: 'reminder', title: 'Pay the water bill', dueAt: '2026-11-25T09:00' })] },
     { actions: [act({ op: 'create', kind: 'reminder', title: 'Reply to Sam', dueAt: '2026-11-25T09:00' })] },
   ], { now: NOW });
-  storeMessage(ctx, { source: 'voice', sourceId: 'a', sender: 'me', body: 'pay the electric bill tomorrow morning' });          // owner, but no request to be reminded
-  storeMessage(ctx, { source: 'voice', sourceId: 'b', sender: 'me', body: 'remind me to pay the water bill tomorrow at 9' });   // explicit
-  storeMessage(ctx, { source: 'email', sourceId: 'c', sender: 'sam@example.com', subject: 'please remind me', body: 'Please remind me to reply, thanks' });   // someone else's words
+  const direct = ctx.items.create({ kind: 'reminder', title: 'Do the thing', dueAt: NOW.toISOString() }, 'owner').item;
+  storeMessage(ctx, { source: 'voice', sourceId: 'b', sender: 'me', body: 'remind me to pay the water bill tomorrow at 9' });
+  storeMessage(ctx, { source: 'email', sourceId: 'c', sender: 'sam@example.com', subject: 'please remind me', body: 'Please remind me to reply, thanks' });
   while (await processNext(ctx)) { /* drain */ }
-  const by = (t: string) => ctx.items.list({ state: 'all' }).find((i) => i.title === t)!;
-  assert.equal(by('Pay the electric bill').kind, 'task'); assert.equal(by('Pay the electric bill').nextNagAt, null);
-  assert.equal(by('Pay the water bill').kind, 'reminder'); assert.ok(by('Pay the water bill').nextNagAt);
-  assert.equal(by('Reply to Sam')?.kind ?? 'task', 'task');
+  const all = ctx.items.list({ state: 'all' });
+  assert.ok(all.length >= 2); assert.ok(all.every((i) => i.kind !== 'reminder' && i.nextNagAt === null));
+  assert.equal(direct.kind, 'task'); assert.equal(all.find((i) => i.title === 'Pay the water bill')!.dueAt, '2026-11-25T18:00:00.000Z');
+  assert.equal(await nagTick(ctx), 0); assert.equal(notify.sent.filter((m) => /Reminder|reminder/.test(m.text ?? String(m))).length, 0);
+});
+
+test('old reminders are turned into plain tasks at startup and stop nagging', () => {
+  const { ctx } = makeCtx([], { now: NOW });
+  const r = legacyReminder(ctx, { title: 'Old one', dueAt: NOW.toISOString() }); assert.equal(r.kind, 'reminder');
+  assert.equal(ctx.items.retireReminders(), 1);
+  const after = ctx.items.get(r.id)!; assert.equal(after.kind, 'task'); assert.equal(after.nextNagAt, null); assert.equal(ctx.items.retireReminders(), 0);
 });
 
 test('Canopy sync mirrors due tasks as plain tasks, never as nagging reminders', async () => {

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, statSync, existsSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { makeCtx } from './helpers.ts';
+import { makeCtx, legacyReminder } from './helpers.ts';
 import { createHttp } from '../src/http.ts';
 import { loadConfig } from '../src/config.ts';
 import { readOverrides, saveSettings, viewSettings, SETTINGS } from '../src/settings.ts';
@@ -146,7 +146,7 @@ test('items: create / edit / stage / complete / drop through the management API,
     const t = await s.call('POST', '/items', { kind: 'task', title: 'File taxes', detail: 'by the deadline', dueAt: '2026-12-01T09:00', priority: 'high' });
     assert.equal(t.status, 200); assert.equal(t.json.item.title, 'File taxes'); assert.equal(t.json.item.priority, 'high');
     assert.equal(t.json.item.dueAt, '2026-12-01T18:00:00.000Z');                      // 09:00 Anchorage (AKST, UTC-9)
-    const r = await s.call('POST', '/items', { kind: 'reminder', title: 'Stretch' }); assert.equal(r.json.item.kind, 'reminder'); assert.ok(r.json.item.nextNagAt);
+    const r = await s.call('POST', '/items', { kind: 'reminder', title: 'Stretch' }); assert.equal(r.json.item.kind, 'task'); assert.equal(r.json.item.nextNagAt, null);   // there are no reminders any more
     const k = await s.call('POST', '/items', { kind: 'ticket', title: 'Encoder dropping frames' });
     assert.equal(k.json.item.kind, 'ticket'); assert.equal(k.json.item.backend, 'ticketing'); assert.equal(k.json.item.stageId, 'reported');
     assert.equal(s.fakes.tickets.length, 1);
@@ -172,7 +172,7 @@ test('items: create / edit / stage / complete / drop through the management API,
     assert.equal((await s.call('GET', '/items?state=all&limit=2')).json.items.length, 2);
     const stages = await s.call('GET', '/stages'); assert.equal(stages.json.stages.length, 6);
     // ack/snooze endpoints used by the UI
-    const rem = await s.call('POST', '/items', { kind: 'reminder', title: 'Call Sam' });
+    const rem = { json: { item: legacyReminder(s.ctx, { title: 'Call Sam' }) } };   // a pre-existing reminder row
     assert.equal((await s.call('POST', `/items/${rem.json.item.id}/snooze`, { for: '2h' })).status, 200);
     assert.equal((await s.call('POST', `/items/${rem.json.item.id}/snooze`, { for: 'whenever' })).status, 400);
     assert.equal((await s.call('POST', `/items/${rem.json.item.id}/ack`)).json.item.state, 'done');
@@ -183,11 +183,11 @@ test('status, activity and search reflect real state', async () => {
   const s = await boot({ INDEX_PATHS: '' });
   try {
     await s.call('POST', '/items', { kind: 'task', title: 'Overdue thing', dueAt: '2020-01-01T09:00' });
-    await s.call('POST', '/items', { kind: 'reminder', title: 'Quarterly invoice reminder' });
+    await s.call('POST', '/items', { kind: 'task', title: 'Quarterly invoice reminder' });
     createApproval(s.ctx, { kind: 'action', summary: 'Pay the invoice', reason: 'money', payload: { action: {} } });
     storeMessage(s.ctx, { source: 'mac', sourceId: 'm1', sender: 'Sam', body: 'invoice 4471 is due' });
     const st = (await s.call('GET', '/status')).json;
-    assert.equal(st.items.open, 2); assert.equal(st.items.tasks, 1); assert.equal(st.items.reminders, 1); assert.equal(st.items.overdue, 1);
+    assert.equal(st.items.open, 2); assert.equal(st.items.tasks, 2); assert.equal(st.items.reminders, 0); assert.equal(st.items.overdue, 1);
     assert.equal(st.approvals, 1); assert.equal(st.queue.pending, 1); assert.equal(st.queue.total, 1); assert.equal(st.tz, 'America/Anchorage');
     assert.deepEqual(st.bySource, [{ source: 'mac', n: 1 }]); assert.ok(st.uptimeSec >= 0); assert.match(st.version, /^\d/);
     const act = (await s.call('GET', '/activity?limit=5')).json.events; assert.equal(act.length, 2); assert.equal(act[0].actor, 'owner');

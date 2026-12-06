@@ -105,7 +105,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'track', params: 'text: what to capture, in the owner\'s own words, with any ids or values you found; include_pictures?: boolean',
-    description: 'Hand the owner\'s request or note to the capture engine. It turns it into new tickets, reminders and tasks, updates matching open items instead of duplicating, and can perform actions in connected services (those ask the owner first). Use this for "remind me...", "add...", "log...", anything to be remembered or done. When a connected-service action needs ids or current values, read_service first and put what you found in the text.',
+    description: 'Hand the owner\'s request or note to the capture engine. It turns it into new tickets and tasks ("remind me" just makes a task; nothing nags), updates matching open items instead of duplicating, and can perform actions in connected services (those ask the owner first). Use this for "remind me...", "add...", "log...", anything to be remembered or done. When a connected-service action needs ids or current values, read_service first and put what you found in the text.',
     async run(s, a) {
       const text = str(a.text, 4000); if (!text) return 'Give the text to capture.';
       const pics = a.include_pictures !== false ? s.images : [];

@@ -18,7 +18,6 @@ import { syncContacts } from './google/contacts.ts';
 import { indexDrive } from './google/drive.ts';
 import { indexPaths } from './index/indexer.ts';
 import { announcePending } from './approvals.ts';
-import { nagTick } from './nag.ts';
 import { processNextReport } from './pipeline.ts';
 import { canopySync } from './sync/canopy.ts';
 import { runConnectors } from './connectors.ts';
@@ -64,7 +63,8 @@ function every(name: string, ms: number, fn: () => Promise<unknown>, runNow = tr
 
 // The worker drains the message queue one at a time (each message is one LLM call).
 const wake = every('worker', 3000, async () => { while (await processNextReport(ctx)) { /* keep draining */ } });
-every('nag', 30_000, () => nagTick(ctx));
+// (No nag timer: reminders no longer exist; "remind me" makes a plain task and nothing notifies on its own.)
+{ const n = ctx.items.retireReminders(); if (n) console.log(`[items] turned ${n} old reminder(s) into plain tasks (no more nagging)`); }
 every('usage-prune', 6 * 3600_000, async () => pruneUsage(db), false);
 every('plan-usage', 60_000, () => refreshPlanUsage(ctx));   // Code tab usage: every minute while sessions work, every 2 hours otherwise
 every('approvals', 10_000, () => announcePending(ctx));

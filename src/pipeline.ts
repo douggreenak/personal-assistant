@@ -44,8 +44,6 @@ const rowToMsg = (r: Record<string, unknown>): MessageRow => ({
 /** Live data fetched for a chat request just before it is read (e.g. the assignment list with its ids), keyed by message id. In memory only: it is gone after the message is processed. */
 export const liveContext = new Map<number, string>();
 /** Chat messages the agent wrote after reading untrusted text (mail, files, service data): pre-allowed service writes must still ask for these. In memory only. */
-/** The owner explicitly asking to be reminded / nagged. */
-export const REMINDER_ASK = /\b(remind(er)?s?|nag|ping|notify|alert)\s+(me|us)\b|\bset (a |an )?(reminder|alarm)\b|\bremind me\b/i;
 export const untrustedMessages = new Set<number>();
 
 export interface ProcessReport { applied: string[]; queued: string[]; rejected: string[]; failed?: string[]; skipped?: string; ops?: string[] /* what kind of change each action was (create, connector_call, ...) */ }
@@ -82,9 +80,6 @@ export async function processMessage(ctx: Ctx, msg: MessageRow): Promise<Process
   // A request to DO something in a connected service (we read the service first, so `extra` is set) that found nothing to call must not
   // turn into edits of unrelated local items ("Check off physics homework" matched an old reminder and queued a note on it). Only a plain new reminder may remain.
   if (extra && !actions.some((a) => a.op === 'connector_call')) actions = actions.filter((a) => a.op === 'create');
-  // Reminders are the only thing that nags, so they exist only when the owner asked for one in their own words (never from email, a sync, or the model's guess).
-  const askedForReminder = fromOwner && !untrustedMessages.has(msg.id) && REMINDER_ASK.test(msg.body);
-  for (const a of actions) if (a.op === 'create') a.explicit = askedForReminder;
   report.rejected = rejected;
 
   report.ops = actions.map((a) => a.op);

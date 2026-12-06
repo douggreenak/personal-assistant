@@ -40,3 +40,10 @@ export function makeCtx(responder: Responder = [], opts: { now?: Date; env?: Rec
   };
   return { ctx, llm, notify, fakes };
 }
+
+/** A reminder row as they existed before reminders were removed (new items can never be reminders). Only for testing the old nag/ack/snooze code. */
+export function legacyReminder(ctx: Ctx, n: { title: string; dueAt?: string; priority?: string }) {
+  const { item } = ctx.items.create({ kind: 'task', ...n });
+  ctx.db.prepare("UPDATE items SET kind = 'reminder', next_nag_at = ? WHERE id = ?").run(n.dueAt ?? new Date().toISOString(), item.id);
+  return ctx.items.get(item.id)!;
+}

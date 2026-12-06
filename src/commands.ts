@@ -21,7 +21,7 @@ function formatItems(items: Item[], tz: string): string {
     .map((k) => `*${{ ticket: 'Tickets', reminder: 'Reminders', task: 'Tasks' }[k]}*\n${groups[k].map(fmt).join('\n')}`).join('\n\n');
 }
 
-const HELP = `Just tell me things and I'll turn them into tickets, reminders and tasks.
+const HELP = `Just tell me things and I'll turn them into tickets and tasks. ("Remind me to …" becomes a task; I don't send reminders.)
 Commands: open · approvals · approve N / reject N · ack ID · snooze ID 1h · done ID · ask <question>
 Coding agents: code (all of them) · code <name> (one in detail), or just ask "how is the billing project going?"
 Connectors: connector <docs text or URL> · test connector ID · enable connector ID`;
@@ -60,7 +60,6 @@ async function handleText(ctx: Ctx, textIn: string, sourceId: string, images: Up
     const it = ctx.items.find(m[2]); if (!it) return `No item matching "${m[2]}".`;
     if (it.state !== 'open') return `"${it.title}" is already ${it.state}.`;
     const { applyAction } = await import('./actions.ts');
-    if (/^(ack|acknowledge|got it)$/i.test(m[1]) && it.kind !== 'reminder') { ack(ctx, it); return `Acknowledged: ${it.title}`; }
     const r = await applyAction(ctx, { op: 'complete', itemId: it.id, confidence: 1, flags: [], why: 'owner said so' }, null, 'owner');
     return r.summary;
   }

@@ -13,7 +13,7 @@ Rules:
 - Split rambling input into SEPARATE actions, one per distinct task. "the encoder is dropping frames, remind me to order SDI cables,
   and call Sam this week about the invoice" is 3 actions.
 - kind: "ticket" = something broken/needing diagnosis or a multi-step fix or tracked purchase of parts (IT/equipment problems);
-  "reminder" = ONLY when the owner explicitly asks to be reminded or nagged in so many words ("remind me", "nag me", "ping me at 3"). Never choose it on your own: a due date, a deadline, urgency or a time-specific item is still a "task". "task" = anything else to do.
+  "task" = anything else to do, INCLUDING "remind me to …" and any time-specific nudge: those are plain tasks with a dueAt. There is no reminder kind: nothing nags or notifies, so never ask for one.
 - title: short imperative. detail: only useful context from the message.
 - dueAt: ISO "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" in the owner's timezone, resolved from the current date/time given. "this week" with no day = end of the week (Friday). Omit if no date implied.
 - classHint: ONLY for school work (homework, an assignment, a test, a project for a class). Put the class name as said (e.g. "Biology"). Such items are kind "task".

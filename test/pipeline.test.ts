@@ -21,7 +21,7 @@ test('one rambling message becomes separate tasks of the right kinds', async () 
   assert.deepEqual(items.map((i) => i.title).sort(), ['Encoder dropping frames', 'Order SDI cables']);
   assert.equal(items.find((i) => i.kind === 'ticket')!.backend, 'ticketing');
   assert.equal(fakes.tickets.length, 1);
-  assert.equal(items.find((i) => i.kind === 'reminder')!.nextNagAt, '2026-11-25T18:00:00.000Z'); // 09:00 AKST (UTC-9)
+  const cables = items.find((i) => i.title === 'Order SDI cables')!; assert.equal(cables.kind, 'task'); assert.equal(cables.nextNagAt, null); assert.equal(cables.dueAt, '2026-11-25T18:00:00.000Z');   // "remind me" is a plain task, due 09:00 AKST (UTC-9), that never nags
   // the money-flagged one waits for approval instead of being created
   const pend = listApprovals(ctx);
   assert.equal(pend.length, 1);
@@ -36,7 +36,7 @@ test('"the cables arrived" completes the matching open item instead of duplicati
     const m = /id=(\S+) \| \w+ \| Order SDI cables/.exec(req.prompt);
     return { actions: m ? [act({ op: 'complete', itemId: m[1], why: 'cables arrived' })] : [] };
   }, { now: NOW });
-  const { item } = ctx.items.create({ kind: 'reminder', explicit: true, title: 'Order SDI cables', dueAt: '2026-11-25T17:00:00Z' });
+  const { item } = ctx.items.create({ kind: 'task', title: 'Order SDI cables', dueAt: '2026-11-25T17:00:00Z' });
   storeMessage(ctx, { source: 'mac', sourceId: 'm1', sender: 'Sam', body: 'FYI the cables arrived this morning' });
   await processNext(ctx);
   assert.equal(ctx.items.get(item.id)!.state, 'done');

@@ -13,8 +13,6 @@ export interface NewItem {
   kind: Kind; title: string; detail?: string; dueAt?: string | null; priority?: string;
   backend?: Item['backend']; backendRef?: string | null; classId?: string | null; externalKey?: string | null;
   stageId?: string | null; stageLabel?: string | null; sourceMessageId?: number | null;
-  /** The owner explicitly asked for this reminder. Without it a 'reminder' is stored as a plain task: nothing is ever nagged on the assistant's own initiative. */
-  explicit?: boolean;
 }
 type Row = Record<string, unknown>;
 
@@ -43,9 +41,8 @@ export class ItemStore {
       if (dup) return { item: toItem(dup), created: false };
     }
     const id = randomUUID(); const t = nowIso();
-    const kind: Kind = n.kind === 'reminder' && !n.explicit ? 'task' : n.kind;   // the one place a reminder (the only thing that nags) can come into being
-    // Reminders start nagging at their due time (or immediately if they have none).
-    const nextNag = kind === 'reminder' ? (n.dueAt ?? t) : null;
+    // No new item is ever a nagging reminder: "remind me to …" is stored as a plain task (with its due date), and nothing notifies for it.
+    const kind: Kind = n.kind === 'reminder' ? 'task' : n.kind; const nextNag = null;
     this.db.prepare(`INSERT INTO items (id, kind, title, detail, state, stage_id, stage_label, due_at, priority, backend, backend_ref, class_id, external_key, source_message_id, created_at, updated_at, next_nag_at)
       VALUES (?,?,?,?, 'open', ?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       id, kind, n.title, n.detail ?? '', n.stageId ?? null, n.stageLabel ?? null, n.dueAt ?? null, n.priority ?? 'normal',
@@ -54,6 +51,10 @@ export class ItemStore {
     const item = this.get(id)!;
     this.index(item);
     return { item, created: true };
+  }
+  /** One-time clean-up for reminders made before they were removed: they become plain tasks and stop nagging. */
+  retireReminders(): number {
+    return Number(this.db.prepare("UPDATE items SET kind = 'task', next_nag_at = NULL, snooze_until = NULL WHERE kind = 'reminder' OR next_nag_at IS NOT NULL").run().changes);
   }
   get(id: string): Item | undefined {
     const r = this.db.prepare('SELECT * FROM items WHERE id = ?').get(id) as Row | undefined;
