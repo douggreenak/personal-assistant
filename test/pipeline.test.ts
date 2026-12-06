@@ -36,7 +36,7 @@ test('"the cables arrived" completes the matching open item instead of duplicati
     const m = /id=(\S+) \| \w+ \| Order SDI cables/.exec(req.prompt);
     return { actions: m ? [act({ op: 'complete', itemId: m[1], why: 'cables arrived' })] : [] };
   }, { now: NOW });
-  const { item } = ctx.items.create({ kind: 'reminder', title: 'Order SDI cables', dueAt: '2026-11-25T17:00:00Z' });
+  const { item } = ctx.items.create({ kind: 'reminder', explicit: true, title: 'Order SDI cables', dueAt: '2026-11-25T17:00:00Z' });
   storeMessage(ctx, { source: 'mac', sourceId: 'm1', sender: 'Sam', body: 'FYI the cables arrived this morning' });
   await processNext(ctx);
   assert.equal(ctx.items.get(item.id)!.state, 'done');

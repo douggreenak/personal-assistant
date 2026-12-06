@@ -3,7 +3,7 @@ import { kvGet, kvSet } from '../db.ts';
 
 /**
  * Two-way sync with Canopy. Reads use the read-only token.
- *  - Canopy tasks (entered by the user) due soon or overdue become nagging reminders (deduped by external key).
+ *  - Canopy tasks (entered by the user) due soon or overdue are mirrored as plain tasks (deduped by external key). They never nag: reminders exist only when the owner asks for one.
  *  - PowerSchool assignments never become items.
  *  - Exams and grade drops become alerts.
  *  - Things finished in Canopy close their local mirror and any pending due-reminder.
@@ -13,7 +13,7 @@ export async function canopySync(ctx: Ctx): Promise<{ created: number; closed: n
   let created = 0, closed = 0;
   const today = (await c.upcoming(2));
   const mk = (key: string, title: string, detail = '', priority = 'normal') => {
-    const r = ctx.items.create({ kind: 'reminder', title, detail, priority, externalKey: key, backend: 'local' }, 'canopy-sync');
+    const r = ctx.items.create({ kind: 'task', title, detail, priority, externalKey: key, backend: 'local' }, 'canopy-sync');
     if (r.created) created++;
   };
 

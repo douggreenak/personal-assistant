@@ -9,6 +9,7 @@ export const FLAGS: Flag[] = ['money', 'others_deadline', 'outbound', 'uncertain
 export interface Action {
   op: 'create' | 'update' | 'stage' | 'complete' | 'drop' | 'connector_call';
   kind?: Kind; title?: string; detail?: string; dueAt?: string; priority?: 'low' | 'normal' | 'high' | 'urgent';
+  explicit?: boolean;            // create only: the owner asked for a reminder in so many words (set by the pipeline, never by the model)
   classHint?: string;            // a school class name → lands in Canopy
   itemId?: string; stageId?: string;
   connectorId?: string; actionId?: string; args?: Record<string, string>;   // op 'connector_call': a WRITE through a connector the owner set up
@@ -105,7 +106,7 @@ export async function applyAction(ctx: Ctx, a: Action, sourceMessageId: number |
       const { item } = items.create({ ...base, kind: 'ticket', backend: 'ticketing', backendRef: String(t.id), stageId: t.stageId, stageLabel: stage?.label ?? t.stageLabel, externalKey: `ticketing:${t.id}` }, actor);
       return { summary: `Ticket #${t.id}: ${a.title}`, item };
     }
-    const { item } = items.create({ ...base, kind: a.kind === 'ticket' ? 'task' : a.kind! }, actor);
+    const { item } = items.create({ ...base, kind: a.kind === 'ticket' ? 'task' : a.kind!, explicit: actor === 'owner' || a.explicit === true }, actor);
     return { summary: `${item.kind === 'reminder' ? 'Reminder' : 'Task'}: ${a.title}${due ? ` (due ${due.slice(0, 16).replace('T', ' ')}Z)` : ''}`, item };
   }
 

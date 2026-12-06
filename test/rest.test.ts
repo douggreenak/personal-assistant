@@ -41,7 +41,7 @@ test('nagging: repeats on schedule until acknowledged, holds during quiet hours,
   let now = new Date('2026-11-25T20:00:00Z'); // 11:00 AKST
   const { ctx, notify } = makeCtx([], { now });
   ctx.now = () => now;
-  const { item } = ctx.items.create({ kind: 'reminder', title: 'Order SDI cables', dueAt: now.toISOString() });
+  const { item } = ctx.items.create({ kind: 'reminder', explicit: true, title: 'Order SDI cables', dueAt: now.toISOString() });
   assert.equal(await nagTick(ctx), 1);
   assert.equal(await nagTick(ctx), 0);                                  // not due again yet
   now = new Date(now.getTime() + 15 * 60000); assert.equal(await nagTick(ctx), 1);
@@ -56,8 +56,8 @@ test('nagging: repeats on schedule until acknowledged, holds during quiet hours,
 
   // quiet hours: 23:00 local
   now = new Date('2026-11-25T08:00:00Z');
-  const a = ctx.items.create({ kind: 'reminder', title: 'quiet one', dueAt: now.toISOString() }).item;
-  const u = ctx.items.create({ kind: 'reminder', title: 'urgent one', dueAt: now.toISOString(), priority: 'urgent' }).item;
+  const a = ctx.items.create({ kind: 'reminder', explicit: true, title: 'quiet one', dueAt: now.toISOString() }).item;
+  const u = ctx.items.create({ kind: 'reminder', explicit: true, title: 'urgent one', dueAt: now.toISOString(), priority: 'urgent' }).item;
   const before = notify.sent.length;
   assert.equal(await nagTick(ctx), 1);
   assert.match(notify.sent[before].text, /urgent one/);
@@ -71,7 +71,7 @@ test('snooze parsing and effect', () => {
   assert.equal(parseSnooze('30 min', now, 'America/Anchorage', q)!.toISOString(), '2026-11-25T20:30:00.000Z');
   assert.equal(parseSnooze('whenever', now, 'America/Anchorage', q), null);
   const { ctx } = makeCtx([]);
-  const { item } = ctx.items.create({ kind: 'reminder', title: 'x' });
+  const { item } = ctx.items.create({ kind: 'reminder', explicit: true, title: 'x' });
   assert.equal(snooze(ctx, item, new Date('2026-12-01T00:00:00Z')).nextNagAt, '2026-12-01T00:00:00.000Z');
 });
 
