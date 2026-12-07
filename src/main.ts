@@ -22,7 +22,7 @@ import { processNextReport } from './pipeline.ts';
 import { canopySync } from './sync/canopy.ts';
 import { runConnectors } from './connectors.ts';
 import { nightlyBackupTick } from './backup.ts';
-import { bootResume, restoreManagedQueues, refreshPlanUsage } from './code/manager.ts';
+import { bootResume, restoreManagedQueues, refreshPlanUsage, saveAllUsage } from './code/manager.ts';
 import { restoreExternalQueues } from './code/external.ts';
 import { createHttp } from './http.ts';
 import type { Ctx } from './ctx.ts';
@@ -67,6 +67,7 @@ const wake = every('worker', 3000, async () => { while (await processNextReport(
 { const n = ctx.items.retireReminders(); if (n) console.log(`[items] turned ${n} old reminder(s) into plain tasks (no more nagging)`); }
 every('usage-prune', 6 * 3600_000, async () => pruneUsage(db), false);
 every('plan-usage', 60_000, () => refreshPlanUsage(ctx));   // Code tab usage: every minute while sessions work, every 2 hours otherwise
+every('code-usage-save', 10 * 60_000, async () => saveAllUsage(ctx), true);   // Code tab Usage history is kept in the database for all time
 every('approvals', 10_000, () => announcePending(ctx));
 every('connectors', 60_000, () => runConnectors(ctx));
 every('backup', 5 * 60_000, () => nightlyBackupTick(ctx), true);

@@ -383,20 +383,34 @@ const scanCache = new Map<string, { sig: string; st: UsageState; r: ReturnType<t
 function usageFor(ctx: Ctx, s: SessionRow, p: ProjectRow) {
   const file = transcriptPath(ctx.cfg.code.configDir, p.path, s.id); if (!file) return { rows: [] as UsageRow[], lastContext: 0, lastModel: '' };
   const st = statSync(file); const sig = `${st.size}:${st.mtimeMs}`; const c = scanCache.get(file);
-  if (c?.sig === sig) return c.r; const state = c?.st ?? newUsageState(); const r = scanUsageInc(file, ctx.cfg.tz, state); scanCache.set(file, { sig, st: state, r }); return r;
+  if (c?.sig === sig) return c.r; const state = c?.st ?? newUsageState(); const r = scanUsageInc(file, ctx.cfg.tz, state); scanCache.set(file, { sig, st: state, r }); saveUsage(ctx, s, p, r.rows); return r;
+}
+/** Usage is kept in the database for all time (code_usage), so it outlives deleted sessions and transcripts. Totals only ever go up (MAX), so a replaced or trimmed transcript can't erase history. */
+function saveUsage(ctx: Ctx, s: SessionRow, p: ProjectRow, rows: UsageRow[]): void {
+  if (!rows.length) return;
+  const st = ctx.db.prepare(`INSERT INTO code_usage (session_id, day, model, project_id, project_name, session_title, input, output, cache_read, cache_write, messages) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(session_id, day, model) DO UPDATE SET project_id = excluded.project_id, project_name = excluded.project_name, session_title = excluded.session_title,
+      input = MAX(input, excluded.input), output = MAX(output, excluded.output), cache_read = MAX(cache_read, excluded.cache_read), cache_write = MAX(cache_write, excluded.cache_write), messages = MAX(messages, excluded.messages)`);
+  const title = s.aiTitle || s.title;
+  try { ctx.db.exec('BEGIN'); for (const r of rows) st.run(s.id, r.day, r.model, p.id, p.name, title, r.input, r.output, r.cacheRead, r.cacheWrite, r.messages); ctx.db.exec('COMMIT'); } catch (e) { try { ctx.db.exec('ROLLBACK'); } catch { /* none open */ } console.error('[usage] save failed', e); }
+}
+/** Read every session's transcript and store what it holds (called in the background, so history is saved even when the Usage page is never opened). */
+export function saveAllUsage(ctx: Ctx): void {
+  const projects = new Map(listProjects(ctx).map((p) => [p.id, p]));
+  for (const s of listSessionRows(ctx)) { const p = projects.get(s.projectId); if (p) { try { usageFor(ctx, s, p); } catch { /* unreadable transcript */ } } }
 }
 const sum = (rows: UsageRow[]) => rows.reduce((a, r) => ({ input: a.input + r.input, output: a.output + r.output, cacheRead: a.cacheRead + r.cacheRead, cacheWrite: a.cacheWrite + r.cacheWrite, messages: a.messages + r.messages, cost: a.cost + estimateCost(r) }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0, cost: 0 });
 export function sessionUsage(ctx: Ctx, id: string) { const s = getSession(ctx, id); const u = usageFor(ctx, s, getProject(ctx, s.projectId)); return { ...sum(u.rows), context: u.lastContext, model: u.lastModel }; }
 export function usageOverview(ctx: Ctx, days = 14) {
-  const projects = new Map(listProjects(ctx).map((p) => [p.id, p])); const all: (UsageRow & { session: string; project: string })[] = [];
-  const perSession: { id: string; title: string; project: string; tokens: number; cost: number }[] = [];
-  for (const s of listSessionRows(ctx)) { const p = projects.get(s.projectId); if (!p) continue; const u = usageFor(ctx, s, p); for (const r of u.rows) all.push({ ...r, session: s.id, project: p.id });
-    const t = sum(u.rows); if (t.messages) perSession.push({ id: s.id, title: s.aiTitle || s.title, project: p.name, tokens: t.input + t.output + t.cacheRead + t.cacheWrite, cost: t.cost }); }
+  saveAllUsage(ctx);   // bring the stored history up to date, then read everything (all time) from the database
+  const all = (ctx.db.prepare('SELECT session_id AS session, day, model, project_id AS project, project_name AS projectName, session_title AS title, input, output, cache_read AS cacheRead, cache_write AS cacheWrite, messages FROM code_usage').all() as unknown as (UsageRow & { session: string; project: string; projectName: string; title: string })[]);
   const today = new Date(); const dayList = Array.from({ length: days }, (_, i) => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.cfg.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(today.getTime() - (days - 1 - i) * 86400000)));   // days in the owner's time zone
+  const bySession = new Map<string, typeof all>(); for (const r of all) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r]);
+  const perSession = [...bySession.values()].map((rows) => { const t = sum(rows); return { id: rows[0].session, title: rows[0].title, project: rows[0].projectName, tokens: t.input + t.output + t.cacheRead + t.cacheWrite, cost: t.cost }; });
   const byDay = dayList.map((day) => ({ day, ...sum(all.filter((r) => r.day === day)) }));
   const group = (key: (r: (typeof all)[number]) => string) => { const m = new Map<string, typeof all>(); for (const r of all) m.set(key(r), [...(m.get(key(r)) ?? []), r]); return [...m].map(([k, rows]) => ({ key: k, ...sum(rows) })).sort((a, b) => b.cost - a.cost); };
   const since = (n: number) => sum(all.filter((r) => r.day >= dayList[Math.max(0, dayList.length - n)]));
-  return { days: byDay, today: since(1), week: since(7), total: sum(all), byProject: group((r) => projects.get(r.project)?.name ?? r.project), byModel: group((r) => r.model || 'unknown'), sessions: perSession.sort((a, b) => b.cost - a.cost).slice(0, 15), estimate: true };
+  return { days: byDay, today: since(1), week: since(7), total: sum(all), byProject: group((r) => r.projectName || r.project), byModel: group((r) => r.model || 'unknown'), sessions: perSession.sort((a, b) => b.cost - a.cost).slice(0, 15), estimate: true };
 }
 
 let plan: { at: number; data: ReturnType<typeof parseUsageScreen> | null; error?: string } | null = null; let planBusy: Promise<void> | null = null;

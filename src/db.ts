@@ -110,6 +110,12 @@ CREATE TABLE credential_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT N
 CREATE INDEX credential_log_name ON credential_log(name, id);
 `, `
 CREATE TABLE contacts (key TEXT PRIMARY KEY, name TEXT NOT NULL, raw TEXT NOT NULL DEFAULT '');   -- Google Contacts: 'p:<last 10 digits>' or 'e:<email>' -> display name
+`, `
+-- Code tab Usage page: token totals per session, day and model, kept for all time (never pruned), so history survives deleted sessions and transcripts.
+CREATE TABLE code_usage (session_id TEXT NOT NULL, day TEXT NOT NULL, model TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', project_name TEXT NOT NULL DEFAULT '', session_title TEXT NOT NULL DEFAULT '',
+  input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0, messages INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (session_id, day, model));
+CREATE INDEX code_usage_day ON code_usage(day);
 `];
 
 export function openDb(path: string): Db {
