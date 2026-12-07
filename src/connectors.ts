@@ -27,6 +27,8 @@ export interface Manifest {
   mcp?: { url: string };
   /** The owner's own standing instructions for the model whenever it handles this service's data (typed in the UI; never written by the model). */
   instructions?: string;
+  /** Owner's switch: when a message from SOMEONE ELSE implies a change in this service ("lunch at Food Factory at noon"), the assistant reads the service and PROPOSES the write. It always waits for the owner's OK. */
+  actOnReceived?: boolean;
 }
 export interface ConnAction {
   id: string; name: string; description: string; method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string;   // path may contain {param} placeholders
@@ -140,7 +142,7 @@ export function validateManifest(raw: unknown): Manifest {
   }
   if (!p && !actions.length && !reads.length && !m.mcp) fail('needs a poll (read), a lookup, or at least one action (write)');
   if (m.mcp && !actions.length) fail('the MCP server offers no usable tools');
-  return { id: m.id, name: m.name.trim().slice(0, 80), description: String(m.description ?? '').slice(0, 500), baseUrl: base.origin + base.pathname.replace(/\/$/, ''), auth: m.auth, ...(m.mcp && { mcp: { url: m.mcp.url } }), ...(p && { poll: { ...p, query: p.query ?? {} } }), ...(actions.length && { actions }), ...(reads.length && { reads }) };
+  return { id: m.id, name: m.name.trim().slice(0, 80), description: String(m.description ?? '').slice(0, 500), baseUrl: base.origin + base.pathname.replace(/\/$/, ''), auth: m.auth, ...(m.mcp && { mcp: { url: m.mcp.url } }), ...(p && { poll: { ...p, query: p.query ?? {} } }), ...(actions.length && { actions }), ...(reads.length && { reads }), ...(m.actOnReceived === true && { actOnReceived: true }) };
 }
 
 export function getSecret(ctx: Ctx, name: string): string | undefined {
@@ -431,6 +433,15 @@ export function setConnectorInstructions(ctx: Ctx, id: string, text: string): st
   ctx.db.prepare('UPDATE connectors SET manifest = ? WHERE id = ?').run(JSON.stringify(m), id);
   return t;
 }
+export function setConnectorActOnReceived(ctx: Ctx, id: string, on: boolean): boolean {
+  const c = getConn(ctx, id); if (!c) throw new Error(`No connector "${id}".`);
+  if (on && !c.manifest.actions?.length) throw new Error('This connector has no write actions to propose.');
+  const m = { ...c.manifest }; if (on) m.actOnReceived = true; else delete m.actOnReceived;
+  ctx.db.prepare('UPDATE connectors SET manifest = ? WHERE id = ?').run(JSON.stringify(m), id);
+  return on;
+}
+/** Enabled connectors the owner let propose changes from other people's messages. */
+export const actOnReceivedConnectors = (ctx: Ctx): string[] => listConnectors(ctx).filter((c) => c.status === 'enabled' && c.manifest.actOnReceived && c.manifest.actions?.length).map((c) => c.id);
 /** The owner's notes for the given connectors, formatted for a system prompt ('' when there are none). */
 export function instructionBlock(ctx: Ctx, ids: Iterable<string>, intro: string): string {
   const want = new Set(ids); const parts: string[] = [];

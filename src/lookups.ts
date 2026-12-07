@@ -63,8 +63,8 @@ const PLAN_SCHEMA = { type: 'object', properties: { calls: { type: 'array', item
 export interface LiveBlock { label: string; text: string; ok: boolean; connector: string }
 
 /** Decides which lookups the question needs, runs them in parallel, and returns what came back (errors included, as plain text). */
-export async function planAndFetch(ctx: Ctx, question: string, fetchImpl: typeof fetch = fetch): Promise<LiveBlock[]> {
-  const reads = liveReads(ctx); if (!reads.length) return [];
+export async function planAndFetch(ctx: Ctx, question: string, fetchImpl: typeof fetch = fetch, only?: Set<string>): Promise<LiveBlock[]> {
+  const reads = liveReads(ctx).filter((r) => !only || only.has(r.connector)); if (!reads.length) return [];
   const menu = reads.map((r) => `- ${r.key} — ${r.name}: ${r.read.description}${r.read.params.length ? ` (params: ${r.read.params.map((p) => `${p.name}${p.required ? '*' : ''}${p.description ? ` = ${p.description}` : ''}`).join('; ')})` : ''}`).join('\n');
   const plan = await ctx.llm.json({ purpose: 'plan', system: PLAN_SYSTEM + instructionBlock(ctx, reads.map((r) => r.connector), "The owner's own notes about their services (follow them when choosing lookups and parameters):"), prompt: `Current date/time: ${describeNow(ctx.now(), ctx.cfg.tz)}\nQuestion: ${question}\n\nLive lookups (key — service: what it returns; * = required parameter):\n${menu}`, schema: PLAN_SCHEMA as unknown as Record<string, unknown> }) as { calls?: { key?: string; params?: Record<string, unknown> }[] };
   const byKey = new Map(reads.map((r) => [r.key, r])); const seen = new Set<string>(); const jobs: Promise<LiveBlock>[] = [];

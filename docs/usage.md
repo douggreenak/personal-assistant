@@ -90,3 +90,7 @@ Search is keyword-based (SQLite FTS5 with stemming), so use the words you'd expe
 
 ## Alerts the assistant raises by itself
 From [Canopy](canopy.md): due today/soon, overdue, missing work, exams, grade drops. From failures: a message it couldn't process after 5 tries (retries at 30 s, 1 m, 2 m, 4 m).
+
+
+## Acting on messages other people send
+In **Connectors**, switch on *Act on messages from others* for a service that has write actions (e.g. Drive Tracker). When someone sends a plan — "we're having lunch at Food Factory at noon" — the assistant reads the service live (your upcoming drives), then **proposes** the smallest change that fits: a new scheduled drive, or a modified one (extra stop, new time, new destination). Proposals always wait in Approvals for your OK; nothing runs from another person's message on its own, and the per-action "no need to ask" setting does not apply to them.
