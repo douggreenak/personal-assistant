@@ -10,6 +10,7 @@
 | [Mac app](mac-app.md) | native menu-bar app: texts, Calendar, Reminders, Contacts, Shortcuts — downloaded from the web UI |
 | [Mac agent](mac-agent.md) | the tiny script alternative for reading texts from an old always-on Mac |
 | [iPhone & Apple Watch](ios-watch.md) | record voice offline and have it upload later |
+| [Assistant Remote (iOS app)](ios-app.md) | control Claude Code sessions, items, approvals and tickets from a native Liquid Glass iPhone/iPad app |
 | [Canopy integration](canopy.md) | send school work to Canopy and get grade/due alerts back |
 | [Tickets](ticketing.md) | the built-in ticket tracker |
 | [Connectors](connectors.md) | add a new outside service by pasting its docs |

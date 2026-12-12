@@ -40,3 +40,5 @@ Tap the mic, talk, tap stop. The footer shows **Everything sent** or **N waiting
 | "Server said 401" | token mismatch. |
 | "Server said 503" | the speech server isn't up yet (first model download) — it retries automatically. |
 | watch recording never reaches the phone | the phone app must have been opened at least once to activate WatchConnectivity; keep the phone nearby. |
+
+Looking to *control* the assistant (Code sessions, approvals, tickets) from your phone rather than record voice? See [Assistant Remote](ios-app.md).

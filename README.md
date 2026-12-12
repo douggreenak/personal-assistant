@@ -36,7 +36,7 @@ Start with **[Getting started](docs/getting-started.md)**. Everything is in [`do
 | [Configuration reference](docs/configuration.md) | every setting |
 | [Using it](docs/usage.md) | what to say, commands, nagging, approvals, questions |
 | [Architecture](docs/architecture.md) | how it works inside, data model, module map |
-| [Google setup](docs/google-setup.md) · [Mac app](docs/mac-app.md) · [Mac agent](docs/mac-agent.md) · [iPhone & Watch](docs/ios-watch.md) | connect each source |
+| [Google setup](docs/google-setup.md) · [Mac app](docs/mac-app.md) · [Mac agent](docs/mac-agent.md) · [iPhone & Watch](docs/ios-watch.md) · [iOS remote app](docs/ios-app.md) | connect each source |
 | [Canopy](docs/canopy.md) · [Ticketing](docs/ticketing.md) · [Connectors](docs/connectors.md) | integrations |
 | [Web UI](docs/web-ui.md) · [HTTP API](docs/api.md) | manage it from a browser · script against it |
 | [Security & privacy](docs/security.md) | threat model, what leaves your server |
@@ -56,7 +56,7 @@ src/        the assistant (TypeScript, Node 24, zero runtime dependencies)
 test/       25 automated tests
 mac-app/    the native Mac app (SwiftUI menu-bar app: Messages, Calendar, Reminders, Contacts, Shortcuts)
 mac/        the tiny Mac agent (bash + sqlite3 + curl) and its launchd installer
-ios/        SwiftUI sources: iPhone recorder/uploader and Apple Watch recorder
+ios/        SwiftUI: AssistantRemote (iOS 26 remote control, Code tab first), plus the iPhone recorder/uploader and Apple Watch recorder
 scripts/    one-time helpers (Google OAuth token, connector secrets)
 docs/       full documentation
 Dockerfile, docker-compose.yml, .env.example

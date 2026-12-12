@@ -1,0 +1,134 @@
+import SwiftUI
+import Observation
+
+/// Drives one Claude Code session (a managed one, or an external tmux pane): incremental transcript polling plus every control.
+@MainActor @Observable
+final class SessionModel {
+    enum Kind: Hashable { case managed(String), external(String) }
+    let kind: Kind
+    let app: AppModel
+
+    var msgs: [ChatMsg] = []
+    var results: [String: (text: String, isError: Bool)] = [:]
+    var live: LiveReply?
+    var title = ""
+    var error: String?
+    var sending = false
+    var commands: [SlashCommand] = []
+    var usage: SessionUsage?
+    var loadedOlder = false
+    private(set) var next = 0
+    private(set) var start = 0
+    private var loadedFirst = false
+    var hasOlder: Bool { start > 0 }
+
+    init(kind: Kind, app: AppModel) { self.kind = kind; self.app = app }
+
+    var prefix: String {
+        switch kind { case .managed(let id): "/code/sessions/\(id)"; case .external(let k): "/code/external/\(k)" }
+    }
+    var isManaged: Bool { if case .managed = kind { true } else { false } }
+    var state: SessionState { guard let l = live else { return .unknown }; return l.running ? SessionState(raw: l.screen?.state ?? "unknown") : .stopped }
+    var running: Bool { live?.running ?? false }
+
+    // MARK: polling
+    func poll() async {
+        guard let api = app.api else { return }
+        do {
+            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)]) : try await api.get(prefix + "/live", ["tail": "40"])
+            if !loadedFirst { loadedFirst = true; start = r.start ?? 0 }
+            merge(r.msgs); next = r.next; live = r; if !r.title.isEmpty { title = r.title }
+            error = nil; app.online = true
+        } catch { self.error = error.localizedDescription; if (error as? APIError)?.status == 0 { app.online = false } }
+    }
+
+    private func merge(_ new: [ChatMsg]) {
+        for m in new {
+            switch m {
+            case .result(_, let tid, let text, let isErr): results[tid] = (text, isErr)
+            case .title, .mode, .other: break
+            default:
+                if let i = msgs.firstIndex(where: { $0.id == m.id }) { msgs[i] = m } else { msgs.append(m) }
+            }
+        }
+    }
+
+    func loadOlder() async {
+        guard let api = app.api, start > 0 else { return }
+        if let h: HistoryReply = await app.track({ try await api.get(prefix + "/history", ["before": String(start), "limit": "40"]) }) {
+            var older: [ChatMsg] = []
+            for m in h.msgs {
+                switch m {
+                case .result(_, let tid, let text, let e): results[tid] = (text, e)
+                case .title, .mode, .other: break
+                default: if !msgs.contains(where: { $0.id == m.id }) { older.append(m) }
+                }
+            }
+            msgs.insert(contentsOf: older, at: 0); start = h.start; loadedOlder = true
+        }
+    }
+
+    func loadExtras() async {
+        guard let api = app.api else { return }
+        if let c: CommandsReply = await app.track({ try await api.get(prefix + "/commands") }) { commands = c.commands }
+        usage = await app.track({ try await api.get(prefix + "/usage") })
+    }
+
+    // MARK: actions
+    func send(_ text: String) async -> Bool {
+        guard let api = app.api, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        sending = true; defer { sending = false }
+        do { _ = try await api.post(prefix + "/send", ["text": text]); Haptic.tap(); await poll(); return true }
+        catch { self.error = error.localizedDescription; Haptic.warn(); return false }
+    }
+    func unqueue(index: Int, text: String) async {
+        guard let api = app.api else { return }
+        _ = await app.track { try await api.post(prefix + "/unqueue", ["index": index, "text": text]) }
+        await poll()
+    }
+    func keys(_ keys: [String], text: String? = nil) async {
+        guard let api = app.api else { return }
+        var body: [String: Any] = ["keys": keys]; if let text { body["text"] = text }
+        do { _ = try await api.post(prefix + "/keys", body); Haptic.tap() } catch { self.error = error.localizedDescription }
+        await poll()
+    }
+    func type(_ text: String) async {
+        guard let api = app.api else { return }
+        do { _ = try await api.post(prefix + "/keys", ["text": text, "keys": [String]()]) } catch { self.error = error.localizedDescription }
+    }
+    func interrupt() async {
+        guard let api = app.api, case .managed = kind else { await keys(["Escape"]); return }
+        _ = await app.track { try await api.post(prefix + "/interrupt") }; Haptic.warn(); await poll()
+    }
+    func control(_ what: String) async {   // start | stop | restart
+        guard let api = app.api else { return }
+        _ = await app.track { try await api.post(prefix + "/" + what) }; Haptic.success()
+        try? await Task.sleep(for: .seconds(1)); await poll()
+    }
+    func setMode(_ mode: String) async {
+        guard let api = app.api else { return }
+        _ = await app.track { try await api.post(prefix + "/mode", ["mode": mode]) }; await poll()
+    }
+    func setModel(_ model: String) async {
+        guard let api = app.api else { return }
+        _ = await app.track { try await api.post(prefix + "/model", ["model": model]) }; await poll()
+    }
+    func rename(_ t: String) async {
+        guard let api = app.api else { return }
+        _ = await app.track { try await api.post(prefix, ["title": t], method: "PATCH") }; title = t
+    }
+    func upload(_ data: Data, name: String) async -> String? {
+        guard let api = app.api else { return nil }
+        return await app.track { try await api.upload(prefix + "/upload", name: name, data: data) }
+    }
+    func terminal() async -> TermReply? {
+        guard let api = app.api else { return nil }
+        return await app.track { try await api.get(prefix + "/term") }
+    }
+    func output(_ cmd: String) async -> String? {
+        guard let api = app.api else { return nil }
+        struct R: Decodable { var text: String }
+        let r: R? = await app.track { try await api.get(prefix + "/output", ["cmd": cmd]) }
+        return r?.text
+    }
+}

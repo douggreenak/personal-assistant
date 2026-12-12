@@ -4,3 +4,4 @@ SwiftUI sources for the offline-first voice recorder. They are not an Xcode proj
 
 - `AssistantCapture/` — iPhone app (recorder, durable background upload queue, watch receiver, settings)
 - `AssistantCaptureWatch/` — Apple Watch recorder that hands files to the phone
+- `AssistantRemote/` — **remote-control app** (iOS 26, Liquid Glass): Code sessions, home, chat, tickets. See [docs/ios-app.md](../docs/ios-app.md) and [ROADMAP.md](ROADMAP.md); generate its project with `python3 make-xcodeproj.py`
