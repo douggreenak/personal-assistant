@@ -100,7 +100,6 @@ function searchDialog() {
 }
 
 async function start() {
-  await refreshStatus();
   navEls = [];
   const rail = h('nav', { class: 'rail', 'aria-label': 'Main' }, h('div', { class: 'brand' }, icon('bolt-fill')), PAGES.map((p) => destination(p)), h('div', { class: 'spacer' }));
   const more = h('md-menu', { anchor: 'moreBtn', positioning: 'popover' }, PAGES.filter((p) => !MOBILE.includes(p.id)).map((p) => h('md-menu-item', { onclick: () => nav(p.id) }, h('div', { slot: 'headline' }, p.label), h('span', { slot: 'start' }, icon(p.icon)))));

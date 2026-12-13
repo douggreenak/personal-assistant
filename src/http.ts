@@ -3,7 +3,8 @@ import { join, extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import type { Ctx } from './ctx.ts';
 import { decide, listApprovals } from './approvals.ts';
 import { handleOwnerText } from './commands.ts';
@@ -61,6 +62,7 @@ const WEB_DIR = new URL('./web/', import.meta.url).pathname;
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
 const assetCache = new Map<string, Buffer>();
+const packed = new Map<Buffer, { br?: Buffer; gz?: Buffer; etag: string }>();   // compressed copies, made once per file (assets only change on deploy)
 function webFile(rel: string): { body: Buffer; type: string } | null {
   if (!/^[\w./-]+$/.test(rel) || rel.includes('..')) return null;
   const file = join(WEB_DIR, rel); if (!file.startsWith(WEB_DIR) || !existsSync(file)) return null;
@@ -100,8 +102,12 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
     if (method === 'GET' && (path === '/' || path.startsWith('/assets/') || path === '/sw.js' || path === '/manifest.webmanifest' || path === '/apple-touch-icon.png' || path === '/favicon.ico')) {
       const f = webFile(path === '/' ? 'index.html' : path === '/sw.js' ? 'assets/sw.js' : path === '/manifest.webmanifest' ? 'assets/manifest.webmanifest' : path === '/apple-touch-icon.png' ? 'assets/apple-touch-icon.png' : path === '/favicon.ico' ? 'assets/apple-touch-icon.png' : path.slice(1));
       if (!f) throw new HttpError(404, 'Not found.');
-      res.writeHead(200, { 'content-type': f.type, 'cache-control': 'no-cache', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' });
-      return void res.end(f.body);
+      let pk = packed.get(f.body); if (!pk) { pk = { etag: '"' + createHash('sha1').update(f.body).digest('base64url') + '"' }; if (/^(text|image\/svg|application\/(json|manifest))|javascript/.test(f.type) && f.body.length > 1024) { pk.br = brotliCompressSync(f.body); pk.gz = gzipSync(f.body, { level: 9 }); } packed.set(f.body, pk); }
+      const hdr: Record<string, string> = { 'content-type': f.type, 'cache-control': 'no-cache', etag: pk.etag, vary: 'accept-encoding', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' };
+      if (req.headers['if-none-match'] === pk.etag) { res.writeHead(304, hdr); return void res.end(); }   // revalidation is a few bytes instead of the whole bundle
+      const ae = String(req.headers['accept-encoding'] ?? ''); const body = pk.br && /\bbr\b/.test(ae) ? (hdr['content-encoding'] = 'br', pk.br) : pk.gz && /\bgzip\b/.test(ae) ? (hdr['content-encoding'] = 'gzip', pk.gz) : f.body;
+      res.writeHead(200, { ...hdr, 'content-length': String(body.length) });
+      return void res.end(body);
     }
     if (path === '/auth/login' && method === 'POST') {                // web UI password -> the API token (password is optional; unset = disabled)
       if (Date.now() < lockedUntil) throw new HttpError(429, 'Too many attempts. Try again in a minute.');
