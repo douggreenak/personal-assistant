@@ -7,7 +7,15 @@ const OPTION = /^\s*(❯|>)?\s*(\d)\.\s+(.+?)\s*$/;
 const RULE = /^[\s─━╌▔▁-]{20,}$/;
 const MODE = /(auto mode|manual mode|plan mode|accept edits|bypass permissions|don't ask|dontAsk)(?:\s+on)?/i;
 
+/** The parsed screen; `sig` (not enumerable, so it never reaches the API) is the bottom of the raw screen, to tell a still screen from an animating one. */
 export function parseScreen(text: string): ScreenInfo {
+  const info = parseScreenText(text);
+  Object.defineProperty(info, 'sig', { value: text.replace(/\s+$/, '').split('\n').slice(-30).join('\n'), enumerable: false });
+  return info;
+}
+export const screenSig = (s: ScreenInfo | null): string | undefined => (s as unknown as { sig?: string } | null)?.sig;
+
+function parseScreenText(text: string): ScreenInfo {
   const lines = text.replace(/\s+$/, '').split('\n'); const tail = lines.slice(-30);
   const joined = tail.join('\n');
   const info: ScreenInfo = { state: 'unknown' };
@@ -27,8 +35,8 @@ export function parseScreen(text: string): ScreenInfo {
     return { ...info, state: 'dialog', hint: tail.filter((l) => l.trim() && !RULE.test(l)).join('\n').trim() };   // trust prompt, theme picker, login… — answer in the terminal view
   }
   if (/Press Enter to continue|Let's get started|Choose the text style|trust this folder/i.test(joined)) return { ...info, state: 'dialog', hint: tail.filter((l) => l.trim()).join('\n') };
-  const working = tail.find((l) => /^\s*[✻✶✳✢✽·*●]\s+\S.*…/.test(l) && /\(\d+s|\besc to interrupt\b|tokens\)/.test(l));
-  if (/esc to interrupt/i.test(joined) || working) return { ...info, state: 'working', working: (working ?? '').replace(/^\s*\S\s+/, '').trim() || undefined };
+  const working = tail.find((l) => /^\s*[✻✶✳✢✽·*●]\s+\S.*…/.test(l) && /\(\d+[sm]\b|\d+m \d+s|\b(?:esc|ctrl\+c) to interrupt\b|tokens\)|[↑↓]\s*[\d.]+k?\s*tokens|thinking|thought for/i.test(l));
+  if (/(?:esc|ctrl\+c) to interrupt/i.test(joined) || working) return { ...info, state: 'working', working: (working ?? '').replace(/^\s*\S\s+/, '').trim() || undefined };
   if (tail.some((l) => /^\s*❯/.test(l)) || modeLine) return { ...info, state: 'idle' };
   return info;
 }

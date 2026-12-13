@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
-import { parseScreen, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
+import { parseScreen, screenSig, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
 import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
 export const PERMISSION_MODES = ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'] as const;
@@ -152,6 +152,16 @@ export const queueStore = (ctx: Ctx, key: string): QueueStore => ({ save: (texts
   ctx.db.prepare('DELETE FROM code_queue WHERE key = ?').run(key);
   const ins = ctx.db.prepare('INSERT INTO code_queue (key, text, created_at) VALUES (?, ?, ?)'); const now = new Date().toISOString(); for (const t of texts) ins.run(key, t, now);
 } catch (e) { console.error('[code] could not save the message queue', (e as Error).message); } } });
+/** An idle-looking screen is only believed if it is still the same, and still idle, a moment later: a spinner that blinked out between two tool calls, or a screen that is still animating, is Claude at work. */
+async function confirmedIdle(s: ScreenInfo | null, screen: () => Promise<ScreenInfo | null>): Promise<ScreenInfo | null> {
+  if (!s || s.state !== 'idle') return s;
+  for (let i = 0; i < 2; i++) {
+    await sleep(500);
+    let n: ScreenInfo | null; try { n = await screen(); } catch { return { state: 'unknown' }; }
+    if (!n || n.state !== 'idle' || screenSig(n) !== screenSig(s)) return n && n.state === 'idle' ? { state: 'working' } : n;
+  }
+  return s;
+}
 /** A queued message is only ever removed once it was really delivered (or the session is gone for good): a failed delivery or an unreadable screen waits and tries again. */
 function drain(key: string, q: { texts: string[]; draining: boolean }, screen: () => Promise<ScreenInfo | null>, deliver: (text: string) => Promise<void>, store?: QueueStore): void {
   if (q.draining) return;
@@ -162,7 +172,7 @@ function drain(key: string, q: { texts: string[]; draining: boolean }, screen: (
       let odd = 0, gone = 0;
       while (q.texts.length && Date.now() < give) {
         await sleep(1200);
-        let s: ScreenInfo | null; try { s = await screen(); } catch { continue; }          // a read that failed is not "the session ended": look again
+        let s: ScreenInfo | null; try { s = await confirmedIdle(await screen(), screen); } catch { continue; }          // a read that failed is not "the session ended": look again
         if (!s) { if (++gone >= 10) { q.texts.length = 0; store?.save([]); break; } continue; }   // really gone only after ~12 seconds of it
         gone = 0;
         odd = s.state === 'unknown' ? odd + 1 : 0;                   // a screen we cannot read for a while (e.g. just after a compact) is not 'busy' forever
@@ -178,7 +188,7 @@ function drain(key: string, q: { texts: string[]; draining: boolean }, screen: (
 }
 /** Sends now if the session is idle and nothing is ahead of it; otherwise queues it. Returns how many messages are waiting (0 = sent). */
 export async function sendOrQueue(key: string, text: string, screen: () => Promise<ScreenInfo | null>, deliver: (text: string) => Promise<void>, store?: QueueStore): Promise<number> {
-  const sc = await screen();
+  const sc = await confirmedIdle(await screen(), screen);
   const q = waiting.get(key) ?? { texts: [], draining: false };
   if (!q.texts.length && sc && sc.state !== 'working') { await deliver(text); return 0; }
   if (q.texts.length >= 20) throw new CodeError('Too many messages are already waiting.');
