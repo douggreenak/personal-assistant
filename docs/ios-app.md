@@ -22,7 +22,7 @@ open ios/AssistantRemote.xcodeproj
 ```
 In Xcode choose your iPhone, set **Signing & Capabilities → Team** (a free Apple ID works; the app uses no special entitlements) and Run. Free-account builds expire after 7 days; re-run to refresh.
 
-First launch asks for the server address (e.g. `http://192.168.1.95:8090` or your Tailscale name) and the token from `.env`; **Test & save** checks `/healthz` and `/code/status`.
+First launch asks for the server address (e.g. `http://192.168.1.95:8090` or your Tailscale name) and the access token. In the web UI, **Settings → Security & access → iPhone app** has a copy button for each; **Test & save** checks `/healthz` and `/code/status`.
 
 ## Checks without Xcode
 The Intel Mac in the credentials file has only the Command Line Tools (no iOS SDK), so `ios/sync-check.sh` copies the sources there and typechecks them against the macOS 26 SDK (iOS-only modifiers are wrapped in `#if os(iOS)` shims in `Core/Glass.swift`). The Codable models were also decoded against live responses from the running server. What this cannot prove is on-device layout and runtime behaviour: run the app once in Xcode before relying on it.

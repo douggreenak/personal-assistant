@@ -1,5 +1,5 @@
 import { api, clearToken, getToken } from '../api.js';
-import { h, icon, clear, chip, guarded, toast, dialog, confirmDialog, page, fmtDate } from '../ui.js';
+import { h, icon, clear, chip, guarded, toast, dialog, confirmDialog, page, fmtDate, copyText } from '../ui.js';
 import { PRESETS, prefs, applyTheme, isBannedHue } from '../theme.js';
 import { restartServer } from './system.js';
 import { settingControl } from './settingControl.js';
@@ -43,6 +43,13 @@ export default async function settings(view) {
   }
   const security = h('div', { class: 'card high' }, h('h2', {}, icon('lock_reset'), 'Security'), h('p', { class: 'muted' }, 'The web password only protects this page. Scripts and devices use the access tokens in the Access section.'),
     h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('md-filled-tonal-button', { onclick: pwDialog }, icon('key'), 'Change password'), h('md-outlined-button', { onclick: () => { clearToken(); location.reload(); } }, icon('logout'), 'Sign out')));
+
+  // the iPhone app's two connection fields, each copied as the bare value it expects
+  const copyValue = async (value, what) => { if (await copyText(value)) toast(`${what} copied`); else toast('Could not copy to the clipboard', { error: true }); };
+  const phone = h('div', { class: 'card high' }, h('h2', {}, icon('key'), 'iPhone app'), h('p', { class: 'muted' }, 'Paste these into the app’s “Server address” and “Access token” fields. The token gives full access, so keep it to your own devices.'),
+    h('p', { class: 'muted' }, 'Server address: ', h('code', {}, location.origin)),
+    h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('md-filled-tonal-button', { onclick: () => copyValue(location.origin, 'Server address') }, icon('content_copy'), 'Copy server address'),
+      h('md-filled-tonal-button', { onclick: () => copyValue(getToken(), 'Access token') }, icon('content_copy'), 'Copy access token')));
 
   const keep = h('md-switch', { selected: true, 'aria-label': 'Include keys and passwords' });
   async function exportBackup(btn) {
@@ -94,7 +101,7 @@ export default async function settings(view) {
   const secs = new Map([
     ['Appearance', { icon: 'palette', blurb: 'Theme and colour — saved in this browser.', nodes: [appearance] }],
     ['Backup', { icon: 'inventory_2', blurb: 'Download, restore and schedule backups.', nodes: [backup, cardOf('Backup')] }],
-    ['Security & access', { icon: 'lock_reset', blurb: 'Web password and the tokens scripts and devices use.', nodes: [security, cardOf('Access')] }]]);
+    ['Security & access', { icon: 'lock_reset', blurb: 'Web password and the tokens scripts and devices use.', nodes: [security, phone, cardOf('Access')] }]]);
   for (const g of groups) if (g !== 'Backup' && g !== 'Access') secs.set(g, { icon: GROUP_ICON[g] || 'tune', blurb: '', nodes: [cardOf(g)] });
   const names = [...ORDER.filter((n) => secs.has(n)), ...[...secs.keys()].filter((n) => !ORDER.includes(n))];
   let cur = names.includes(localStorage.getItem('settings_section')) ? localStorage.getItem('settings_section') : names[0];
