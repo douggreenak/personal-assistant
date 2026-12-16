@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Writes AssistantRemote.xcodeproj (Xcode 16+/26 'synchronized folder' project: every file under AssistantRemote/ is part of the app).
-No XcodeGen needed:  python3 ios/make-xcodeproj.py   then open ios/AssistantRemote.xcodeproj, pick your Team under Signing, Run."""
+No XcodeGen needed:  python3 ios/make-xcodeproj.py   then open ios/AssistantRemote.xcodeproj, Run (signs with the Bethel Church team)."""
 import os
 here = os.path.dirname(os.path.abspath(__file__))
 proj = os.path.join(here, "AssistantRemote.xcodeproj"); os.makedirs(proj, exist_ok=True)
 common = '''ALWAYS_SEARCH_USER_PATHS = NO; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; ENABLE_PREVIEWS = YES;
+				CLANG_ENABLE_MODULES = YES; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVELOPMENT_TEAM = THW3L89YM6; ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Config/Info.plist; INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.assistant.remote; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;

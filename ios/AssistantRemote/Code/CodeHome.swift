@@ -79,10 +79,10 @@ struct CodeHome: View {
         .refreshable { await load() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button { showAddProject = true } label: { Image(systemName: "folder.badge.plus") }.accessibilityLabel("Add project") }
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button { showUsage = true } label: { Label("Usage", systemImage: "chart.bar") }
-                Spacer()
-                Button { showServer = true } label: { Label("Server", systemImage: "server.rack") }
+            // Not .bottomBar: on iPhone the tab bar covers it.
+            ToolbarItemGroup(placement: .topBarLeading) {
+                Button { showUsage = true } label: { Image(systemName: "chart.bar") }.accessibilityLabel("Usage")
+                Button { showServer = true } label: { Image(systemName: "server.rack") }.accessibilityLabel("Server")
             }
         }
     }
