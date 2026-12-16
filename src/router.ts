@@ -25,7 +25,7 @@ const recentKey = (convo: string): string => (convo ? `chat.recent:${convo}` : '
 const MAX_CONVERSATIONS = 50;
 export function recentExchange(ctx: Ctx, convo = ''): { q: string; a: string }[] { try { return JSON.parse(kvGet(ctx.db, recentKey(convo)) ?? '[]') as { q: string; a: string }[]; } catch { return []; } }
 export function rememberExchange(ctx: Ctx, q: string, a: string, convo = ''): void {
-  const keep = [...recentExchange(ctx, convo), { q: q.slice(0, 200), a: a.slice(0, 300) }].slice(-2); kvSet(ctx.db, recentKey(convo), JSON.stringify(keep));
+  const keep = [...recentExchange(ctx, convo), { q: q.slice(0, 600), a: a.slice(0, 1500) }].slice(-6); kvSet(ctx.db, recentKey(convo), JSON.stringify(keep));
   if (!convo) return;
   const keys = (kvGet(ctx.db, 'chat.recent.keys') ?? '').split('\n').filter((k) => k && k !== convo); keys.push(convo);   // newest last; the oldest threads are forgotten
   for (const old of keys.splice(0, Math.max(0, keys.length - MAX_CONVERSATIONS))) ctx.db.prepare('DELETE FROM kv WHERE key = ?').run(recentKey(old));
