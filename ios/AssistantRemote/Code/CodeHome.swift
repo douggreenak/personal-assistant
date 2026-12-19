@@ -22,7 +22,8 @@ struct CodeHome: View {
             sidebar
         } detail: {
             if let id = selection {
-                NavigationStack { SessionView(model: SessionModel(kind: .managed(id), app: app), onDeleted: { selection = nil; Task { await load() } }).id(id) }
+                // The id is on the stack, not the root view: a new session gets a fresh stack, view state and poll loop.
+                NavigationStack { SessionView(model: SessionModel(kind: .managed(id), app: app), onDeleted: { selection = nil; Task { await load() } }) }.id(id)
             } else {
                 ContentUnavailableView("Pick a session", systemImage: "terminal", description: Text("Or start a new one from a project."))
             }
