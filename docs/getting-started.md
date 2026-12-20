@@ -68,4 +68,5 @@ Google Chat notifications are the default. For louder pushes on iPhone/Watch, ru
 | `./data/assistant.db` | the SQLite database — **back this up** |
 | `./data/secrets.json` | connector credentials you stored (mode 600) |
 | `./claude-home/` | your Claude Code login |
-| `./data/tickets.db` | the built-in ticket tracker's database |
+| `./data/attachments/` | files attached to items |
+| `./data/tickets.db` | (old installs) the former ticket database, imported once; safe to keep as a backup |

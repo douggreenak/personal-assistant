@@ -42,28 +42,20 @@ Asks that Mac (or every Mac that is behind) to update on its next check-in. `409
 Streams the newest release asset through the server (so a private repo works with `GITHUB_TOKEN`). `404` if nothing is released, `502` if GitHub refuses.
 
 ## Items
-### `GET /items?state=open|done|dropped|all&kind=ticket|reminder|task`
-`{"items":[{id,kind,title,detail,state,stageId,stageLabel,dueAt,priority,backend,backendRef,classId,externalKey,createdAt,updatedAt,ackedAt,snoozeUntil,nextNagAt,nagCount}]}` — default `state=open`.
-### `GET /items/{id}`
-`id` may be a unique prefix (≥ 4 hex chars). Returns `{item, events:[{at,actor,type,data}]}`. `404` if none/ambiguous.
-### `POST /items/{id}/ack`
-Acknowledge (stops nagging; completes a reminder).
-### `POST /items/{id}/snooze` body `{"for":"2h"}`
-`30m`, `2h`, `1d`, `tomorrow`, `later`. `400` if not understood.
+### Items — tasks and tickets are one list
+A **task** is light (title, due date, notes). It becomes a **ticket** (`kind:"ticket"`) when it is given a workflow stage or is partly done (progress 1–99%). Progress 100% finishes a task. Every item has a human `number` (`#12`).
 
-## Approvals
-### `GET /approvals` → `{"approvals":[{id,kind,summary,reason,payload,status,…}]}` (pending)
-### `POST /approvals/{id}/approve` · `POST /approvals/{id}/reject` → `{"result":"…"}`
-Approving applies the stored action exactly once (a second call says it was already decided).
+`GET /items?state=open|done|dropped|all&kind=ticket|task&q=&stage=&pipeline=&assignee=&tag=&priority=&limit=` → `{items:[{id,number,kind,title,detail,state,pipelineId,stageId,stageLabel,progress,dueAt,priority,assignee,requester,category,tags,fields,closedAt,backend,…}]}` (default `state=open`).
+`GET /items/facets` → `{tags, assignees, workflows}`.
+`GET /items/{id|#number|number}` → `{item, workflow, events:[{at,actor,type,data}], links:[{kind,direction,item}], files:[…]}`.
+`POST /items` `{title, kind?, detail?, dueAt?, priority?, pipelineId?, stageId?, assignee?, requester?, category?, tags?, fields?, progress?}` → `201`. `PATCH /items/{id}` takes any of those. `POST /items/{id}/stage` `{stageId, pipelineId?}` (a task becomes a ticket), `/complete`, `/drop`, `/reopen`, `/comments` `{body}`, `/links` (`POST`/`DELETE` `{otherId, kind}`), `DELETE /items/{id}`.
+Attachments: `POST /items/{id}/files?name=` (raw body, ≤ 25 MB), `GET`/`DELETE /items/{id}/files/{fileId}`.
 
-## Questions
-### `POST /ask` body `{"question":"…", "images"?: […]}` → `{"answer":"… Sources: [1] file …"}`
+### AI usage
+`GET /status/claude?days=` summary; `GET /status/claude/history?days=` all-time totals plus per-month and per-day rows. Usage records are kept forever (never pruned).
 
-## Other
-### `GET /connectors` → `{"connectors":[{id,status,name,lastError}]}`
-### `GET /healthz` → `{"ok":true}` (no auth)
-### Tickets
-`GET /tickets?status=open|closed|all&q=&stage=&priority=&pipeline=&limit=`, `POST /tickets` (`title`, `description`, `priority`, `dueAt`, `requester`, `pipelineId`), `GET /tickets/{id}` (ticket + events), `PATCH /tickets/{id}`, `DELETE /tickets/{id}`, `POST /tickets/{id}/stage` (`{stageId}`), `POST /tickets/{id}/comments` (`{body}`), `GET /tickets/pipelines`.
+### Workflows
+`GET /pipelines` → `{pipelines:[{id,name,stages:[{id,label}],fields:[{id,label,type,options?}],isDefault}], promote}`; `POST /pipelines`; `PATCH /pipelines/{id}` (`name`, `stages`, `fields`, `moveStages:{removedStage:newStage}`); `DELETE /pipelines/{id}`; `POST /pipelines/{id}/default`; `PUT /pipelines/promote` `{id}` (the workflow a task joins when promoted). The last stage means closed. Field types: text, number, date, select, checkbox. `/tickets*` no longer exists.
 
 ### Connect a service in one step
 `POST /connectors/auto` (full token) `{input, apiKey?}` → `202 {job}`. `input` is pasted API docs or an `https://` docs URL; `apiKey` is optional: keys inside `input` (labelled values, `Bearer …`, `?key=…`, well-known prefixes) are detected, stored in `secrets.json` and replaced by `<API_KEY_n>` before the model sees the text. Auth styles: bearer, header, basic, or `query` (key in a URL parameter).

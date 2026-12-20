@@ -10,7 +10,7 @@ Source: [`ios/AssistantRemote/`](../ios/AssistantRemote) · plan and status: [`i
 | **Code** | Projects and sessions with live state (ready / working / needs you / stopped). Open a session for the full conversation (Markdown, tool calls with commands and diffs, thinking), send messages, attach photos, use `/` commands, answer Claude's permission questions with one tap, interrupt, start / stop / restart, change permission mode and model, open the real **Terminal** with a key row. New session, add project (pick a folder, create one or clone an https repo). **Usage** shows plan limits and spend (Swift Charts); **Server** lists tmux sessions and Claude sessions started outside the app. On iPad it is a split view. |
 | **Home** | Open tickets, tasks and reminders (swipe to finish or snooze), pending approvals (approve / reject), and a quick "tell the assistant" box. |
 | **Assistant** | Chat: capture mode (`/chat`) or ask mode (`/ask`), with pictures. |
-| **Tickets** | List, search, open / closed, change stage, comment, create. |
+| **Items** | Tasks and tickets in one list: filters, search, new; tap an item for its page (stage, progress, fields, tags, links, comments, history). |
 | **Settings** | Server address and token (kept in the Keychain), sign out. |
 
 It talks only to your assistant's [HTTP API](api.md) with `ASSISTANT_TOKEN` — no other service, no analytics. Reach the server over your LAN or Tailscale (plain `http://` is allowed because those addresses have no certificate).

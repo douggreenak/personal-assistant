@@ -29,7 +29,7 @@ All settings are environment variables (put them in `.env`; Docker Compose passe
 | `IGNORE_SENDERS` | `no-?reply,mailer-daemon,notifications?@` | Comma-separated regexes; messages from matching senders are skipped without calling the model. Messages from you are never skipped. |
 
 ## Ticketing
-Built in — nothing to configure. Tickets are stored in `data/tickets.db`.
+Built in — nothing to configure. Tickets are items in `data/assistant.db` (attachments in `data/attachments/`). An old `data/tickets.db` is imported once and kept as a backup.
 
 ## Canopy
 | Variable | Meaning |

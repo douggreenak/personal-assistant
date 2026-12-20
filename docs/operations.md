@@ -12,7 +12,7 @@ The database is one SQLite file. Take a consistent copy while running:
 ```bash
 docker compose exec assistant node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/data/assistant.db');d.exec(\"VACUUM INTO '/data/backup-\"+Date.now()+\".db'\")"
 ```
-(or stop the container and copy `data/assistant.db*`). (`data/tickets.db` is the ticket database.) Also keep `.env`, `data/secrets.json` and `data/chat-service-account.json` somewhere safe (they're not in git). `claude-home/` is only your login — you can recreate it with `claude` again.
+(or stop the container and copy `data/assistant.db*`). (Attachments live in `data/attachments/`; copy that folder too. An old `data/tickets.db` is only a pre-merge backup.) Also keep `.env`, `data/secrets.json` and `data/chat-service-account.json` somewhere safe (they're not in git). `claude-home/` is only your login — you can recreate it with `claude` again.
 
 ## Upgrading
 ```bash

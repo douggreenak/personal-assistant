@@ -68,7 +68,7 @@ Flags describe the *consequence of the action*, not its topic: "remind me to pay
 Migrations are an ordered array applied at startup, versioned by `PRAGMA user_version`.
 
 ## Backends
-- **Tickets** (`src/tickets/`): the built-in tracker, called in-process via `LocalTicketing`; idempotent creates; stages by id. [Details](ticketing.md).
+- **Tasks & tickets** (`src/items.ts`, `src/workflows.ts`, `src/unify.ts`): one `items` table; workflows in `pipelines`; links and files in `item_links`/`item_files`; the old `tickets.db` is imported once. [Details](ticketing.md).
 - **Canopy** (`src/backends/canopy.ts`, `src/sync/canopy.ts`): two-token client; fuzzy class resolution; periodic alert sync. [Details](canopy.md).
 - **Local**: reminders and plain tasks are rows in `items`.
 
