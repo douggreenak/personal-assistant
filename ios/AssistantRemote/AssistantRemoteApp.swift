@@ -34,7 +34,6 @@ struct MainTabs: View {
         TabView {
             Tab("Code", systemImage: "terminal") { CodeHome() }
             Tab("Home", systemImage: "house") { HomeView() }
-            Tab("Assistant", systemImage: "bubble.left.and.text.bubble.right") { ChatView() }
             Tab("Tickets", systemImage: "ticket") { TicketsView() }
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }

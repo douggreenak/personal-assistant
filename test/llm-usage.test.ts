@@ -7,7 +7,7 @@ import { makeCtx } from './helpers.ts';
 import { storeMessage, processNext } from '../src/pipeline.ts';
 import { isAcknowledgement, skipReason, trimMail } from '../src/prefilter.ts';
 import { ClaudeCliLlm } from '../src/llm.ts';
-import { recordUsage, backgroundBudget, usageSummary } from '../src/llmusage.ts';
+import { recordUsage, backgroundBudget, usageSummary, usageHistory } from '../src/llmusage.ts';
 
 test('prefilter: bare acknowledgements and nothing else', () => {
   for (const t of ['ok', 'Thanks!', 'thank you', '👍', 'Sounds good.', 'got it', 'Yes', 'lol']) assert.equal(isAcknowledgement(t), true, t);
@@ -140,4 +140,12 @@ test('chat: "try again" is read against the last turns, not an old request from 
   const p = llm.calls.at(-1)!.prompt;
   assert.match(p, /Mark my physics homework as done/, 'the last turn is in the prompt');
   assert.doesNotMatch(p, /Schedule a drive from work to costco/, 'the three-hour-old request is not');
+});
+
+test('usage history is kept for good: a two-year-old call still counts in the all-time totals', () => {
+  const { ctx } = makeCtx();
+  const u = { purpose: 'plan', model: 'm', input: 10, output: 5, cacheRead: 100, cacheWrite: 0, cost: 0.5, ms: 1, chars: 1, ok: true };
+  recordUsage(ctx.db, u, new Date(ctx.now().getTime() - 800 * 86400_000)); recordUsage(ctx.db, u);
+  const h = usageHistory(ctx, 30);
+  assert.equal(h.calls, 2); assert.ok(Math.abs(h.cost - 1) < 1e-9); assert.equal(h.months.length, 2); assert.equal(h.days.length, 1);
 });

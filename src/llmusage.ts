@@ -36,5 +36,12 @@ export function usageSummary(ctx: Ctx, hours = 24): UsageSummary {
     filtered: rows.filter((r) => r.purpose.startsWith('filtered:')).reduce((s, r) => s + r.calls, 0),
     byPurpose: real.map((r) => ({ purpose: r.purpose, calls: r.calls, tokens: r.i + r.o + r.cr, cost: r.c })).sort((a, b) => b.tokens - a.tokens), budget: backgroundBudget(ctx), days };
 }
-/** Old usage rows are not needed forever. */
-export const pruneUsage = (db: Db, keepDays = 60, now = new Date()): void => { db.prepare('DELETE FROM llm_usage WHERE at < ?').run(new Date(now.getTime() - keepDays * DAY).toISOString()); };
+/** Usage history is kept for good: nothing deletes llm_usage rows (a row is ~100 bytes, so years of history stay tiny). */
+export interface UsageHistory { since: string | null; calls: number; failed: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; filtered: number; months: { month: string; calls: number; tokens: number; cost: number }[]; days: { day: string; calls: number; tokens: number; cost: number }[] }
+export function usageHistory(ctx: Ctx, days = 90): UsageHistory {
+  const t = ctx.db.prepare("SELECT MIN(at) AS since, COUNT(*) AS calls, SUM(ok = 0) AS failed, SUM(input) AS i, SUM(output) AS o, SUM(cache_read) AS cr, SUM(cache_write) AS cw, SUM(cost) AS c FROM llm_usage WHERE purpose NOT LIKE 'filtered:%'").get() as { since: string | null; calls: number; failed: number | null; i: number | null; o: number | null; cr: number | null; cw: number | null; c: number | null };
+  const filtered = (ctx.db.prepare("SELECT COUNT(*) AS n FROM llm_usage WHERE purpose LIKE 'filtered:%'").get() as { n: number }).n;
+  const months = ctx.db.prepare("SELECT substr(at, 1, 7) AS month, COUNT(*) AS calls, SUM(input + output + cache_read) AS tokens, SUM(cost) AS cost FROM llm_usage WHERE purpose NOT LIKE 'filtered:%' GROUP BY month ORDER BY month").all() as UsageHistory['months'];
+  const d = ctx.db.prepare("SELECT substr(at, 1, 10) AS day, COUNT(*) AS calls, SUM(input + output + cache_read) AS tokens, SUM(cost) AS cost FROM llm_usage WHERE at > ? AND purpose NOT LIKE 'filtered:%' GROUP BY day ORDER BY day").all(new Date(ctx.now().getTime() - Math.min(3650, Math.max(1, days)) * DAY).toISOString()) as UsageHistory['days'];
+  return { since: t.since, calls: t.calls, failed: t.failed ?? 0, input: t.i ?? 0, output: t.o ?? 0, cacheRead: t.cr ?? 0, cacheWrite: t.cw ?? 0, cost: t.c ?? 0, filtered, months, days: d };
+}

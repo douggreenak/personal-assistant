@@ -4,7 +4,7 @@ import { captureLogs } from './logs.ts';
 import { openDb } from './db.ts';
 import { ItemStore } from './items.ts';
 import { ClaudeCliLlm } from './llm.ts';
-import { recordUsage, pruneUsage } from './llmusage.ts';
+import { recordUsage } from './llmusage.ts';
 import { ConsoleNotifier, MultiNotifier, NtfyNotifier, type Notifier } from './notify.ts';
 import { join } from 'node:path';
 import { LocalTicketing } from './tickets/local.ts';
@@ -65,7 +65,6 @@ function every(name: string, ms: number, fn: () => Promise<unknown>, runNow = tr
 const wake = every('worker', 3000, async () => { while (await processNextReport(ctx)) { /* keep draining */ } });
 // (No nag timer: reminders no longer exist; "remind me" makes a plain task and nothing notifies on its own.)
 { const n = ctx.items.retireReminders(); if (n) console.log(`[items] turned ${n} old reminder(s) into plain tasks (no more nagging)`); }
-every('usage-prune', 6 * 3600_000, async () => pruneUsage(db), false);
 every('plan-usage', 60_000, () => refreshPlanUsage(ctx));   // Code tab usage: every minute while sessions work, every 2 hours otherwise
 every('code-usage-save', 10 * 60_000, async () => saveAllUsage(ctx), true);   // Code tab Usage history is kept in the database for all time
 every('approvals', 10_000, () => announcePending(ctx));

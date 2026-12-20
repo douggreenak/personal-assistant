@@ -29,7 +29,7 @@ await page.addInitScript(() => localStorage.setItem('ui_seed', '#C2478F'));   //
 let total = 0;
 for (const scheme of ['light', 'dark']) {
   await page.emulateMedia({ colorScheme: scheme });
-  for (const r of ['home', 'items', 'chat', 'code', 'approvals', 'connectors', 'system', 'settings']) { await page.goto(base + '/#/' + r); await wait(1200); const bad = await scan(); total += bad.length; if (bad.length) console.log(scheme, r, bad); }
+  for (const r of ['home', 'items', 'code', 'approvals', 'connectors', 'system', 'settings']) { await page.goto(base + '/#/' + r); await wait(1200); const bad = await scan(); total += bad.length; if (bad.length) console.log(scheme, r, bad); }
 }
 console.log('seed in use:', await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary')));
 console.log('pink/purple elements found:', total);

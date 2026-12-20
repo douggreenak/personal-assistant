@@ -1,9 +1,9 @@
 import { h, icon, dialog, page } from './ui.js';
 import { prefs, isDark } from './theme.js';
 
-const NAV = { h: 'home', i: 'items', c: 'chat', k: 'code', b: 'inbox', a: 'approvals', o: 'connectors', y: 'system', s: 'settings' };
-const NAMES = { home: 'Home', items: 'Items', chat: 'Chat', code: 'Code', inbox: 'Inbox', approvals: 'Approvals', connectors: 'Connectors', system: 'System', settings: 'Settings' };
-const ORDER = ['home', 'items', 'chat', 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings'];
+const NAV = { h: 'home', i: 'items', k: 'code', b: 'inbox', a: 'approvals', o: 'connectors', y: 'system', s: 'settings' };
+const NAMES = { home: 'Home', items: 'Items', code: 'Code', inbox: 'Inbox', approvals: 'Approvals', connectors: 'Connectors', system: 'System', settings: 'Settings' };
+const ORDER = ['home', 'items', 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings'];
 let chord = null, chordTimer, hint;
 
 const typing = (e) => {

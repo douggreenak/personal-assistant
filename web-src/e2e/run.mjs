@@ -205,41 +205,9 @@ try {
   await step('mobile: bottom nav and the More menu work, nothing overflows sideways', async () => {
     await page.setViewportSize({ width: 390, height: 800 }); await goto('home');
     assert.ok(await page.locator('.bottom-nav').isVisible()); assert.ok(!(await page.locator('.rail').isVisible()));
-    for (const p of ['home', 'items', 'chat', 'inbox', 'approvals', 'connectors', 'system', 'settings']) { await goto(p); assert.ok(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'overflow on ' + p); }
-    await page.locator('.bottom-nav .dest', { hasText: 'Chat' }).click(); await heading('Chat');
+    for (const p of ['home', 'items', 'inbox', 'approvals', 'connectors', 'system', 'settings']) { await goto(p); assert.ok(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'overflow on ' + p); }
+    await page.locator('.bottom-nav .dest', { hasText: 'Code' }).click(); await page.locator('.code-layout').first().waitFor();
     await page.locator('#moreBtn').click(); await page.locator('md-menu-item', { hasText: 'System' }).click(); await heading('System');
-  });
-
-  await step('chat page: renders (no message is sent)', async () => {
-    await page.setViewportSize({ width: 1300, height: 900 }); await goto('chat'); await page.locator('.seg button', { hasText: 'Ask a question' }).click();
-    assert.equal(await page.locator('.seg button[aria-pressed=true]').innerText(), 'Ask a question');
-  });
-
-  await step('chat page: markdown renders safely; pictures attach, preview, send and show (the reply is canned — no AI)', async () => {
-    const evil = '# Title\n\n**bold** and *it* and `code`\n\n- one\n- two\n\n1. a\n2. b\n\n```\nlet x = 1 < 2;\n```\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\n[ok](https://example.com) [bad](javascript:alert(1)) ![img](https://evil.example/x.png)\n\n<script>window.pwned=1</script><img src=x onerror="window.pwned=1">';
-    await page.evaluate((t) => localStorage.setItem('chat_history', JSON.stringify([{ role: 'bot', text: t }])), evil);
-    await goto('chat'); await page.reload(); await page.waitForTimeout(700);
-    const b = page.locator('.bubble.bot .md').first(); await b.waitFor();
-    assert.equal(await b.locator('h3').innerText(), 'Title'); assert.equal(await b.locator('strong').first().innerText(), 'bold'); assert.equal(await b.locator('em').first().innerText(), 'it');
-    assert.equal(await b.locator('ul li').count(), 2); assert.equal(await b.locator('ol li').count(), 2); assert.match(await b.locator('pre code').innerText(), /let x = 1 < 2;/); assert.equal(await b.locator('table td').count(), 2);
-    assert.equal(await b.locator('a[href^="https://example.com"]').count(), 1); assert.equal(await b.locator('a[href^="javascript"]').count(), 0); assert.equal(await b.locator('img, script').count(), 0);   // no external image, no script, no javascript: link
-    assert.match(await b.innerText(), /<script>window\.pwned=1<\/script>/);          // shown as text
-    assert.ok(!(await page.evaluate(() => window.pwned)), 'injected HTML ran');
-    // attach a picture: preview chip, remove, attach again, send
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGN4oKCAFTEMLQkAUmxIATH3sAAAAAAASUVORK5CYII=', 'base64');
-    const input = page.locator('input[type=file]'); await input.setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
-    await page.locator('.pics .pic img').waitFor(); await page.locator('.pic button').click(); assert.equal(await page.locator('.pics .pic').count(), 0);
-    await input.setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png }); await page.locator('.pics .pic img').waitFor();
-    await input.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }); await toastText(/not a PNG/);
-    let sent; await page.route('**/chat', async (r) => { sent = JSON.parse(r.request().postData()); await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reply: 'Saw **one** picture\n\n- noted' }) }); });
-    await page.locator('textarea[aria-label=Message]').fill('look at *this*'); await page.locator('.composer md-filled-icon-button').click();
-    await page.locator('.bubble.bot strong', { hasText: 'one' }).waitFor();
-    assert.equal(sent.text, 'look at *this*'); assert.equal(sent.images.length, 1); assert.ok(['PNG', '\xff\xd8\xff'].some((m) => Buffer.from(sent.images[0].data, 'base64').toString('latin1').includes(m)), 'real image bytes');
-    assert.equal(await page.locator('.bubble.me .bubble-pics img').count(), 1); assert.equal(await page.locator('.bubble.me em', { hasText: 'this' }).count(), 1); assert.equal(await page.locator('.pics .pic').count(), 0);   // composer is cleared
-    await page.unroute('**/chat');
-    // pasting a picture also attaches it
-    await page.evaluate(async () => { const ta = document.querySelector('textarea[aria-label=Message]'); const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGN4oKCAFTEMLQkAUmxIATH3sAAAAAAASUVORK5CYII='), (c) => c.charCodeAt(0)); const blob = new Blob([bytes], { type: 'image/png' }); const dt = new DataTransfer(); dt.items.add(new File([blob], 'p.png', { type: 'image/png' })); ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
-    await page.locator('.pics .pic img').waitFor();
   });
 
   await step('settings: backup downloads, and restoring it brings back the saved state (and undoes later changes)', async () => {
@@ -277,7 +245,6 @@ try {
       await page.keyboard.type('a/b'); const v = await page.locator(`md-outlined-text-field[label="${expect}"]`).evaluate((e) => e.value); assert.equal(v, 'a/b', pg + ': typing "/" inside a box must type it');
       await press('Escape'); assert.notEqual(await active(), expect, pg + ': Esc leaves the box');
     }
-    await goto('chat'); await page.locator('h1').click(); await press('/'); assert.equal(await active(), 'TEXTAREA');
     for (const pg of ['approvals', 'connectors']) { await goto(pg); await page.locator('h1').click(); await press('/'); await dlg().waitFor(); assert.match(await dlg().innerText(), /Search/); await press('Escape'); await page.waitForTimeout(400); }
   });
 
@@ -326,7 +293,6 @@ try {
     await press('r'); await page.locator('.page-head').waitFor();
     await goto('inbox'); await page.locator('h1').click(); await press('n'); await dlg().waitFor(); assert.match(await dlg().innerText(), /Add to inbox/); await press('Escape'); await page.waitForTimeout(500);
     await goto('connectors'); await page.locator('h1').click(); await press('n'); await dlg().waitFor(); assert.match(await dlg().innerText(), /Add a connector/); await press('Escape'); await page.waitForTimeout(500);
-    await goto('chat'); await page.locator('h1').click(); await press('n'); assert.equal(await active(), 'TEXTAREA');
   });
 
 
@@ -356,12 +322,9 @@ try {
     await page.locator('.rail .dest[data-id=items]').click(); await dlg().waitFor(); await btn('Discard', dlg()).click(); await heading('Items'); assert.match(page.url(), /#\/items/);
   });
 
-  await step('connection lost: banner appears and clears when the server answers again; chat ArrowUp recalls', async () => {
+  await step('connection lost: banner appears and clears when the server answers again', async () => {
     await goto('home'); await ctx.setOffline(true); await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }))); await page.locator('.offline').waitFor();
     await ctx.setOffline(false); await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }))); await page.locator('.offline').waitFor({ state: 'detached' });
-    await page.evaluate(() => localStorage.setItem('chat_history', JSON.stringify([{ role: 'me', text: 'previous message' }, { role: 'bot', text: 'ok' }])));
-    await goto('chat'); await page.locator('textarea[aria-label=Message]').focus(); await page.keyboard.press('ArrowUp');
-    assert.equal(await page.locator('textarea[aria-label=Message]').inputValue(), 'previous message');
   });
 
 

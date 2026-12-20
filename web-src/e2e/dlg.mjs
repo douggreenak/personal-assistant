@@ -16,7 +16,7 @@ await api('/items', { kind: 'reminder', title: 'Take out the trash', remindAt: '
 const p = (await api('/code/projects', { folder: 'demo', create: true })).project; const s = (await api(`/code/projects/${p.id}/sessions`, { title: 'Demo session' })).session; await wait(4000);
 await api(`/code/sessions/${s.id}/send`, { text: 'hello' }); await wait(2500); await api(`/code/sessions/${s.id}/send`, { text: 'PERMISSION go' }); await wait(2500);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/snap/bin/chromium', args: ['--no-sandbox'] });
-const pages = [['home', 'home'], ['items', 'items'], ['chat', 'chat'], ['code', 'code'], ['code-p', `code/p/${p.id}`], ['code-s', `code/s/${s.id}`], ['code-usage', 'code/u'], ['code-server', 'code/t'], ['inbox', 'inbox'], ['approvals', 'approvals'], ['connectors', 'connectors'], ['system', 'system'], ['settings', 'settings']];
+const pages = [['home', 'home'], ['items', 'items'], ['code', 'code'], ['code-p', `code/p/${p.id}`], ['code-s', `code/s/${s.id}`], ['code-usage', 'code/u'], ['code-server', 'code/t'], ['inbox', 'inbox'], ['approvals', 'approvals'], ['connectors', 'connectors'], ['system', 'system'], ['settings', 'settings']];
 const page = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); await page.goto(base + '/');
 await page.locator('md-outlined-text-field[label="Password"]').first().evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, PW); await page.locator('md-filled-button', { hasText: 'Sign in' }).click(); await wait(1500);
 await page.goto(base + '/#/system'); await wait(2000);

@@ -38,7 +38,7 @@ for (let i = 0; i < 8; i++) await api('POST', '/ingest/message', { source: 'web'
 }
 
 const VIEWPORTS = [[320, 568], [360, 640], [390, 844], [412, 915], [768, 1024], [839, 900], [840, 900], [1024, 768], [1300, 900], [1920, 1080], [800, 360], [2560, 1300]];
-const PAGES = ['home', 'items', 'chat', 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings'];
+const PAGES = ['home', 'items', 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings'];
 const problems = [];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
 
@@ -86,21 +86,6 @@ async function runViewport([w, h], scheme) {
   const open = async (p) => { await page.goto(`${base}/#/${p}`); await page.reload(); await page.locator('h1.display, .code-layout').first().waitFor(); await page.waitForTimeout(700); await page.evaluate(() => scrollTo(0, 0)); };
   for (const p of PAGES) {
     await open(p); bad(p, await page.evaluate(MEASURE));
-    if (p === 'chat') {   // the composer must be usable: inside the screen, above the bottom bar, and typing must not push anything off
-      const r = await page.evaluate(() => { const t = document.querySelector('.composer textarea').getBoundingClientRect(); const n = document.querySelector('.bottom-nav'); return { bottom: t.bottom, top: t.top, navTop: n && getComputedStyle(n).display !== 'none' ? n.getBoundingClientRect().top : innerHeight, h: innerHeight }; });
-      if (h >= 640 && (r.bottom > r.navTop + 1 || r.top < 0)) problems.push(`[${tag}] chat: message box is not visible without scrolling (box ${Math.round(r.top)}..${Math.round(r.bottom)}, bar at ${Math.round(r.navTop)})`);
-      await page.locator('.composer textarea').fill('line one\nline two\nline three\nline four'); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(100); bad('chat typing', await page.evaluate(AT_BOTTOM).then((x) => x.filter((m) => !/\+ button/.test(m)))); await page.locator('.composer textarea').fill('');
-      // wide Markdown (long code line, wide table, long URL) and five attached pictures must not break the layout
-      const wide = '# Heading\n\n```\n' + 'x'.repeat(200) + '\n```\n\n| ' + Array.from({ length: 12 }, (_, i) => 'column' + i).join(' | ') + ' |\n|' + '---|'.repeat(12) + '\n| ' + Array(12).fill('value').join(' | ') + ' |\n\nhttps://example.com/' + 'a'.repeat(150) + '\n\n- item';
-      await page.evaluate((t) => localStorage.setItem('chat_history', JSON.stringify([{ role: 'bot', text: t }, { role: 'me', text: 'look', thumbs: [] }])), wide); await open('chat');
-      await page.locator('input[type=file]').setInputFiles(Array.from({ length: 5 }, (_, i) => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGN4oKCAFTEMLQkAUmxIATH3sAAAAAAASUVORK5CYII=', 'base64') })));
-      await page.locator('.pics .pic').nth(4).waitFor(); await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150);
-      if (process.env.LAYOUT_SHOT) await page.screenshot({ path: `${process.env.LAYOUT_SHOT}/chat-${tag.replace(/\W+/g, '_')}.png`, fullPage: true });
-      bad('chat with Markdown and pictures', await page.evaluate(MEASURE)); bad('chat with Markdown and pictures (end)', await page.evaluate(AT_BOTTOM));
-      const r2 = await page.evaluate(() => { const t = document.querySelector('.composer textarea').getBoundingClientRect(); const n = document.querySelector('.bottom-nav'); return { bottom: t.bottom, navTop: n && getComputedStyle(n).display !== 'none' ? n.getBoundingClientRect().top : innerHeight }; });
-      if (h >= 640 && r2.bottom > r2.navTop + 1) problems.push(`[${tag}] chat with pictures: message box is hidden under the bottom bar`);
-      await page.evaluate(() => localStorage.removeItem('chat_history'));
-    }
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150);
     bad(p + ' (scrolled to the end)', await page.evaluate(AT_BOTTOM)); bad(p + ' (scrolled)', await page.evaluate(MEASURE));
   }
