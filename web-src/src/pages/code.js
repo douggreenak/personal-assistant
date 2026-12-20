@@ -332,7 +332,8 @@ export default async function code(view) {
     }
     const phone = matchMedia('(max-width: 600px)'); phone.addEventListener?.('change', () => drawHead());
     const stopSession = async () => { if (await confirmDialog('Stop this session?', 'The tmux session ends. Start it again later and the conversation resumes.', 'Stop')) { await guarded(() => api(`/code/sessions/${sid}/stop`, { method: 'POST' }), 'Stopped'); poll(); } };
-    const drawHead = () => { if (ext) { clear(headBtns).append(chip(running ? 'On this computer' : 'Ended')); return; } clear(headBtns).append(running ? act('Settings', 'tune', settingsDialog) : '', running ? act('Stop', 'stop', async () => { if (await confirmDialog('Stop this session?', 'The tmux session ends. Start it again later and the conversation resumes.', 'Stop')) { await guarded(() => api(`/code/sessions/${sid}/stop`, { method: 'POST' }), 'Stopped'); poll(); } }) : startBtn,
+    const detailsBtn = () => act('Details', 'info', async () => { await usageInfo(); showDetails(); });
+    const drawHead = () => { if (ext) { clear(headBtns).append(chip(running ? 'On this computer' : 'Ended'), detailsBtn()); return; } clear(headBtns).append(detailsBtn(), running ? act('Settings', 'tune', settingsDialog) : '', running ? act('Stop', 'stop', async () => { if (await confirmDialog('Stop this session?', 'The tmux session ends. Start it again later and the conversation resumes.', 'Stop')) { await guarded(() => api(`/code/sessions/${sid}/stop`, { method: 'POST' }), 'Stopped'); poll(); } }) : startBtn,
       h('md-icon-button', { id: 'sessMenu', 'aria-label': 'More' }, icon('more_horiz')));
       menu(headBtns.querySelector('#sessMenu'), [...(phone.matches && running ? [['Settings', settingsDialog], ['Stop session', stopSession]] : []), ['Restart', async () => { await guarded(() => api(`/code/sessions/${sid}/restart`, { method: 'POST' }), 'Restarted'); poll(); }], ['Rename', () => renameDialog('Rename session', title, (n) => api('/code/sessions/' + sid, { method: 'PATCH', body: { title: n } }), () => { titleEl.textContent = title = ''; location.reload(); })],
         ['Delete session', async () => { if (await confirmDialog('Delete this session?', 'It is stopped and removed from the list. The conversation file stays on disk.', 'Delete')) { await guarded(() => api('/code/sessions/' + sid, { method: 'DELETE' }), 'Deleted'); go('p/' + p.id); } }]]); };
@@ -367,6 +368,19 @@ export default async function code(view) {
       if (n === 'TodoWrite') return h('ul', { class: 'code-todos' }, (i.todos || []).map((t) => h('li', { class: t.status }, icon(t.status === 'completed' ? 'check_box' : t.status === 'in_progress' ? 'timelapse' : 'check_box_outline_blank'), ' ' + (t.content || ''))));
       return h('pre', { class: 'code-pre' }, JSON.stringify(i, null, 2).slice(0, 2500)); };
     const toolSummary = (b) => { const i = b.input || {}; return b.name === 'Bash' ? String(i.description || i.command || '').split('\n')[0] : fileOf(i) || i.pattern || i.query || i.url || i.description || i.prompt?.slice?.(0, 80) || ''; };
+    /** A tool's result: the real diff for edits (with line numbers and context), otherwise its text; with a note when Claude Code cut it short or it was interrupted. */
+    const resultEl = (m) => {
+      const box = h('div', {});
+      if (m.patch?.hunks?.length) {
+        const pre = h('pre', { class: 'code-pre diff' });
+        for (const hk of m.patch.hunks) { pre.append(h('div', { class: 'hunk' }, `@@ line ${hk.newStart} @@`)); for (const l of hk.lines) { const c = l[0]; pre.append(h('div', { class: c === '+' ? 'add' : c === '-' ? 'del' : 'ctx' }, l)); }
+        }
+        box.append(h('div', { class: 'code-diffstat' }, h('span', { class: 'add' }, '+' + m.patch.added), ' ', h('span', { class: 'del' }, '−' + m.patch.removed), m.patch.file ? h('span', { class: 'mono muted' }, ' ' + m.patch.file.split('/').slice(-2).join('/')) : ''), pre);
+      } else box.append(h('pre', { class: 'code-pre' + (m.isError ? ' err' : '') }, m.text.length > 3000 ? m.text.slice(0, 3000) + '\n…' : m.text || '(no output)'));
+      const notes = [m.interrupted && 'Interrupted', (m.text.length > 3000 || m.truncated) && `Output shortened (${kfmt(m.truncated || m.text.length)} characters in all) — the terminal view has the rest`].filter(Boolean);
+      if (notes.length) box.append(h('div', { class: 'code-rnote muted s' }, notes.join(' · ')));
+      return box;
+    };
     const copy = async (text, btn) => { try { await navigator.clipboard.writeText(text); } catch { const t = h('textarea', {}); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); } catch { /* ignore */ } t.remove(); } const old = btn.firstChild; btn.replaceChildren(icon('check')); setTimeout(() => btn.replaceChildren(old), 1200); };
     /** Copy buttons: one on every code block, one on the whole reply (appears on hover). */
     function decorate(el, text) {
@@ -384,7 +398,7 @@ export default async function code(view) {
         else if (b.type === 'thinking') into.append(h('details', { class: 'code-think' }, h('summary', {}, 'Thinking'), h('div', { class: 'muted' }, md(b.text))));
         else { const out = h('div', { class: 'code-out' }); const card = h('details', { class: 'code-tool pending', 'data-tool': b.name }, h('summary', {}, h('span', { class: 'code-dot' }), h('b', {}, b.name), h('span', { class: 'mono muted code-tsum' }, toolSummary(b).slice(0, 140)), icon('keyboard_arrow_down')), toolBody(b), out); tools.set(b.id, out); if (orphans.has(b.id)) { out.append(orphans.get(b.id)); orphans.delete(b.id); } if (b.name === 'TodoWrite') card.open = true; into.append(card); }
       }
-      if (m.t === 'result') { const out = tools.get(m.toolUseId); const pre = h('pre', { class: 'code-pre' + (m.isError ? ' err' : '') }, m.text.length > 3000 ? m.text.slice(0, 3000) + '\n…' : m.text || '(no output)'); if (out) { out.append(pre); const d = out.closest('details'); d?.classList.remove('pending'); if (m.isError) d?.classList.add('error'); } else orphans.set(m.toolUseId, pre); }   // its tool call is further up: shown when that part is loaded
+      if (m.t === 'result') { const out = tools.get(m.toolUseId); const node = resultEl(m); if (out) { out.append(node); const d = out.closest('details'); d?.classList.remove('pending'); if (m.isError) d?.classList.add('error'); if (m.patch && d?.dataset.tool !== 'Write') out.previousElementSibling?.classList.add('superseded'); if (m.meta && !d?.querySelector('.code-tsum + .code-tmeta')) d?.querySelector('summary .code-tsum')?.after(h('span', { class: 'code-tmeta' }, m.meta)); } else orphans.set(m.toolUseId, node); }   // its tool call is further up: shown when that part is loaded
     }
     // messages still waiting for Claude to finish: dotted outline (like a scheduled iMessage) at the end of the chat until they go in
     const queueEl = h('div', { class: 'code-queue' }); let queueSig = '';
@@ -493,11 +507,27 @@ export default async function code(view) {
       fitTerm(); pollTerm(); xt.focus();
     }
 
+    let lastUsage = null;
+    /** Everything Claude Code recorded about this session: where it runs, what it used, what it changed. */
+    const hm = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m` : sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`);
+    function showDetails() {
+      const u = lastUsage; if (!u) return; const mt = u.meta || {};
+      const row = (k, v) => v === '' || v == null ? '' : h('div', { class: 'code-kv' }, h('span', { class: 'muted' }, k), h('span', {}, v));
+      const tools = Object.entries(mt.tools || {}).sort((a, b) => b[1] - a[1]);
+      const files = mt.filesChanged || [];
+      dialog({ title: 'Session details', dismissable: true, content: h('div', { class: 'code-details' },
+        row('Model', u.model), row('Effort', mt.effort), row('Branch', mt.branch), row('Folder', mt.cwd), row('Claude Code', mt.version && 'v' + mt.version), row('Started', mt.startedAt && fmtDate(mt.startedAt)),
+        row('Turns', mt.turns ? `${mt.turns} · ${hm(mt.workSeconds)} of work` : ''), row('Compactions', mt.compactions || ''),
+        row('Context', `${kfmt(u.context)} tokens`), row('Tokens', `${kfmt(u.input)} in · ${kfmt(u.output)} out · ${kfmt(u.cacheRead)} cache read · ${kfmt(u.cacheWrite)} cache write`), row('Replies', u.messages), row('Estimated cost', '≈' + usd(u.cost)),
+        tools.length ? h('div', {}, h('div', { class: 'muted s code-kh' }, `${mt.toolCalls} tool calls`), h('div', { class: 'code-chips' }, tools.map(([n, c]) => h('span', { class: 'tag' }, `${n} ${c}`)))) : '',
+        files.length ? h('div', {}, h('div', { class: 'muted s code-kh' }, `${files.length} file${files.length === 1 ? '' : 's'} changed`), h('div', { class: 'mono s code-files' }, files.map((f) => h('div', {}, f.startsWith((mt.cwd || '\0') + '/') ? f.slice(mt.cwd.length + 1) : f)))) : '') ,
+        actions: [h('md-text-button', { onclick: (e) => e.target.closest('md-dialog').close() }, 'Close')] });
+    }
     let usageAt = 0; function usageSoon() { if (Date.now() - usageAt > 2500) usageInfo(); }
     async function usageInfo() { usageAt = Date.now(); try { const u = await api(`${base}/usage`); { const win = /1m/i.test(u.model || '') || u.context > 200000 ? 1e6 : 2e5; const pct = Math.min(100, Math.round((u.context / win) * 100)); const C = 2 * Math.PI * 9;
         const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ring.setAttribute('viewBox', '0 0 24 24'); ring.setAttribute('class', 'ctx-ring ' + (pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''));
         ring.innerHTML = `<circle cx="12" cy="12" r="9" class="trk"/><circle cx="12" cy="12" r="9" class="val" stroke-dasharray="${(C * pct / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 12 12)"/>`;
-        chipHost.replaceChildren(h('span', { class: 'ctx-meter', role: 'img', 'aria-label': `Context ${pct}% full` }, ring, h('span', {}, pct + '%')), h('span', { class: 'ctx-cost' }, '≈' + usd(u.cost))); chipHost.title = `Context: ${kfmt(u.context)} of ${kfmt(win)} tokens (${pct}%)\n${kfmt(u.input + u.output)} in/out · ≈${usd(u.cost)}`; } } catch { /* ignore */ } }
+        chipHost.style.cursor = 'pointer'; chipHost.onclick = showDetails; chipHost.replaceChildren(h('span', { class: 'ctx-meter', role: 'img', 'aria-label': `Context ${pct}% full` }, ring, h('span', {}, pct + '%')), h('span', { class: 'ctx-cost' }, '≈' + usd(u.cost))); lastUsage = u; chipHost.title = `Context: ${kfmt(u.context)} of ${kfmt(win)} tokens (${pct}%)\n${kfmt(u.input + u.output)} in/out · ≈${usd(u.cost)}${u.meta?.branch ? '\nBranch ' + u.meta.branch : ''}\nClick for details`; } } catch { /* ignore */ } }
     
     await poll(); usageInfo(); setTimeout(() => { msgs.scrollTop = msgs.scrollHeight; }, 50);
     tm.push(setInterval(poll, 800), setInterval(pollTerm, 400), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));

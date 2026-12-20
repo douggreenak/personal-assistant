@@ -829,3 +829,14 @@ body.code-page button, body.code-page md-icon-button, body.code-page md-text-but
 .facets { display: flex; gap: 10px; flex-wrap: wrap; } .facets:empty { display: none; } .facet { min-width: 150px; }
 .wf-list { display: grid; gap: 8px; } .wf-row { display: flex; gap: 6px; align-items: center; } .wf-field { display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--md-sys-color-surface-container); }
 .wf-row md-outlined-select { min-width: 130px; }
+
+/* Code tab: richer tool results */
+.code-pre.diff .hunk { color: var(--md-sys-color-on-surface-variant); opacity: .7; font-size: .72rem; margin: 4px 0 2px; }
+.code-pre.diff .ctx { opacity: .65; }
+.code-pre.diff > div { white-space: pre-wrap; }
+.code-tool .superseded { display: none; }
+.code-diffstat { margin-top: 8px; font-size: .8rem; font-weight: 650; } .code-diffstat .add { color: #2e7d32; } .code-diffstat .del { color: var(--md-sys-color-error); }
+.code-rnote { margin-top: 4px; }
+.code-tmeta { flex: none; font-size: .72rem; color: var(--md-sys-color-on-surface-variant); background: var(--md-sys-color-surface-container-highest); border-radius: 8px; padding: 1px 7px; white-space: nowrap; }
+.code-details { display: flex; flex-direction: column; gap: 6px; min-width: min(420px, 80vw); } .code-kv { display: flex; justify-content: space-between; gap: 16px; font-size: .88rem; } .code-kv > span:last-child { text-align: right; overflow-wrap: anywhere; }
+.code-kh { margin: 8px 0 4px; } .code-details .code-chips { display: flex; flex-wrap: wrap; gap: 6px; } .code-files { max-height: 160px; overflow: auto; }

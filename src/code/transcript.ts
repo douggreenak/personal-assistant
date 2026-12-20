@@ -10,10 +10,13 @@ export interface Usage { input: number; output: number; cacheRead: number; cache
 export type Msg =
   | { t: 'user'; id: string; ts: string; text: string; command?: string }
   | { t: 'assistant'; id: string; msgId: string; ts: string; model: string; blocks: Block[]; usage?: Usage }
-  | { t: 'result'; id: string; toolUseId: string; ts: string; text: string; isError: boolean }
+  | { t: 'result'; id: string; toolUseId: string; ts: string; text: string; isError: boolean; truncated?: number; interrupted?: boolean; meta?: string; patch?: Patch }
   | { t: 'note'; id: string; ts: string; text: string; kind?: 'compact' }
   | { t: 'title'; id: string; title: string }
   | { t: 'mode'; id: string; mode: string };
+
+/** A real diff Claude Code recorded for an edit (with line numbers and context), instead of the bare old/new strings of the call. */
+export interface Patch { file?: string; hunks: { oldStart: number; newStart: number; lines: string[] }[]; added: number; removed: number }
 
 export const encodeCwd = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '-');
 
@@ -55,6 +58,33 @@ export function transcriptPath(configDir: string, cwd: string, sessionId: string
 const toText = (c: unknown): string => typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : x && typeof x === 'object' && (x as { type?: string }).type === 'image' ? '[image]' : '')).filter(Boolean).join('\n') : '';
 const usageOf = (u: Record<string, unknown> | undefined): Usage | undefined => u ? { input: Number(u.input_tokens ?? 0), output: Number(u.output_tokens ?? 0), cacheRead: Number(u.cache_read_input_tokens ?? 0), cacheWrite: Number(u.cache_creation_input_tokens ?? 0) } : undefined;
 const MAX_RESULT = 6000;
+const secs = (ms: number): string => { const s = Math.round(ms / 1000); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+const kn = (n: number): string => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n));
+/** Claude Code stores the structured outcome of a tool next to its text result (toolUseResult): a diff for edits, line ranges for reads, a summary for sub-agents. */
+function structured(r: unknown): { meta?: string; patch?: Patch; interrupted?: boolean } {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return {};
+  const o = r as Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
+  const out: { meta?: string; patch?: Patch; interrupted?: boolean } = {}; const bits: string[] = [];
+  if (Array.isArray(o.structuredPatch) && o.structuredPatch.length) {
+    let added = 0, removed = 0;
+    const hunks = o.structuredPatch.slice(0, 12).map((h: any) => { const lines = (Array.isArray(h.lines) ? h.lines : []).map(String); for (const l of lines) { if (l.startsWith('+')) added++; else if (l.startsWith('-')) removed++; } return { oldStart: Number(h.oldStart ?? 0), newStart: Number(h.newStart ?? 0), lines: lines.slice(0, 80) }; });   // eslint-disable-line @typescript-eslint/no-explicit-any
+    out.patch = { file: o.filePath ? String(o.filePath) : undefined, hunks, added, removed };
+  }
+  if (o.interrupted === true) out.interrupted = true;
+  const f = o.file && typeof o.file === 'object' ? o.file : null;   // Read
+  if (f && Number(f.totalLines) > 0 && Number(f.numLines) > 0) bits.push(Number(f.numLines) >= Number(f.totalLines) ? `${f.totalLines} lines` : `lines ${Number(f.startLine ?? 1)}–${Number(f.startLine ?? 1) + Number(f.numLines) - 1} of ${f.totalLines}`);
+  if (typeof o.returnCodeInterpretation === 'string' && o.returnCodeInterpretation) bits.push(o.returnCodeInterpretation);
+  if (o.backgroundTaskId) bits.push('running in the background');
+  if (typeof o.type === 'string' && o.type === 'create' && o.filePath) bits.push('new file');
+  if (typeof o.durationMs === 'number' && o.durationMs >= 1000 && typeof o.numFiles === 'number') bits.push(`${o.numFiles} file${o.numFiles === 1 ? '' : 's'} · ${secs(o.durationMs)}`);   // Glob/Grep
+  else if (typeof o.numFiles === 'number' && !o.structuredPatch) bits.push(`${o.numFiles} file${o.numFiles === 1 ? '' : 's'}`);
+  if (typeof o.totalDurationMs === 'number' && (o.totalToolUseCount !== undefined || o.totalTokens !== undefined)) {   // Agent / Task (sub-agent)
+    bits.push([o.totalToolUseCount !== undefined && `${o.totalToolUseCount} tool use${o.totalToolUseCount === 1 ? '' : 's'}`, o.totalTokens && `${kn(Number(o.totalTokens))} tokens`, secs(Number(o.totalDurationMs))].filter(Boolean).join(' · '));
+  }
+  if (typeof o.status === 'string' && o.status && o.status !== 'completed' && o.totalDurationMs !== undefined) bits.push(o.status);
+  if (bits.length) out.meta = bits.join(' · ');
+  return out;
+}
 
 /** One transcript line → zero or more display messages. */
 export function normalize(e: Record<string, any>): Msg[] {   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -68,7 +98,11 @@ export function normalize(e: Record<string, any>): Msg[] {   // eslint-disable-l
     if (typeof c === 'string') return userText(id, ts, c);
     const out: Msg[] = [];
     for (const b of Array.isArray(c) ? c : []) {
-      if (b?.type === 'tool_result') out.push({ t: 'result', id: id + ':' + b.tool_use_id, toolUseId: String(b.tool_use_id), ts, text: toText(b.content).slice(0, MAX_RESULT), isError: !!b.is_error });
+      if (b?.type === 'tool_result') {
+        const full = toText(b.content); const one = c.filter((x: any) => x?.type === 'tool_result').length === 1;   // eslint-disable-line @typescript-eslint/no-explicit-any
+        const st = one ? structured(e.toolUseResult) : {};   // (the structured result belongs to the call only when this line holds just one)
+        out.push({ t: 'result', id: id + ':' + b.tool_use_id, toolUseId: String(b.tool_use_id), ts, text: full.slice(0, MAX_RESULT), isError: !!b.is_error, ...(full.length > MAX_RESULT ? { truncated: full.length } : {}), ...(st.interrupted ? { interrupted: true } : {}), ...(st.meta ? { meta: st.meta } : {}), ...(st.patch ? { patch: st.patch } : {}) });
+      }
       else if (b?.type === 'text') out.push(...userText(id, ts, String(b.text ?? '')));
       else if (b?.type === 'image') out.push({ t: 'user', id: id + ':img', ts, text: '[image]' });
     }
@@ -140,10 +174,17 @@ export function readBack(file: string, limit: number, before?: number): { msgs: 
 
 export interface UsageRow { day: string; model: string; input: number; output: number; cacheRead: number; cacheWrite: number; messages: number }
 /** Token usage per day and model. A message is written once per content block with the same usage: count each API message once (the last record wins). */
-export interface UsageState { offset: number; byMsg: Map<string, { day: string; model: string; u: Usage }>; lastContext: number; lastModel: string }
-export const newUsageState = (): UsageState => ({ offset: 0, byMsg: new Map(), lastContext: 0, lastModel: '' });
+export interface UsageState { offset: number; byMsg: Map<string, { day: string; model: string; u: Usage }>; lastContext: number; lastModel: string; tools: Map<string, string>; files: Set<string>; turns: number; workMs: number; branch: string; version: string; effort: string; cwd: string; startedAt: string; compactions: number }
+export const newUsageState = (): UsageState => ({ offset: 0, byMsg: new Map(), lastContext: 0, lastModel: '', tools: new Map(), files: new Set(), turns: 0, workMs: 0, branch: '', version: '', effort: '', cwd: '', startedAt: '', compactions: 0 });
+/** What a session has done so far, read from the same pass as the token usage. */
+export interface SessionMeta { branch: string; version: string; effort: string; cwd: string; startedAt: string; turns: number; workSeconds: number; compactions: number; toolCalls: number; tools: Record<string, number>; filesChanged: string[] }
+const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+export function metaOf(st: UsageState): SessionMeta {
+  const tools: Record<string, number> = {}; for (const n of st.tools.values()) tools[n] = (tools[n] ?? 0) + 1;
+  return { branch: st.branch, version: st.version, effort: st.effort, cwd: st.cwd, startedAt: st.startedAt, turns: st.turns, workSeconds: Math.round(st.workMs / 1000), compactions: st.compactions, toolCalls: st.tools.size, tools, filesChanged: [...st.files].slice(0, 100) };
+}
 /** Incremental: reads only the complete lines added since `st.offset` (a 45 MB transcript is not re-parsed, and the event loop not blocked, every time it grows). */
-export function scanUsageInc(file: string, tz: string, st: UsageState): { rows: UsageRow[]; lastContext: number; lastModel: string } {
+export function scanUsageInc(file: string, tz: string, st: UsageState): { rows: UsageRow[]; lastContext: number; lastModel: string; meta: SessionMeta } {
   try {
     const size = statSync(file).size; if (size < st.offset) Object.assign(st, newUsageState());   // file was replaced
     if (size > st.offset) {
@@ -154,11 +195,15 @@ export function scanUsageInc(file: string, tz: string, st: UsageState): { rows: 
           const nl = buf.lastIndexOf(0x0a); if (nl < 0) { if (len < size - st.offset) { st.offset += len; continue; } break; }   // (a half-written last line waits)
           for (const line of buf.subarray(0, nl).toString('utf8').split('\n')) {
             if (line.includes('"compact_boundary"')) {   // /compact (or auto-compact): the context is now the summary, not the last big reply; the next reply measures it exactly
-              try { const e = JSON.parse(line); if (e.subtype === 'compact_boundary') st.lastContext = Number(e.compactMetadata?.postTokens ?? 0) || 0; } catch { /* skip */ }
+              try { const e = JSON.parse(line); if (e.subtype === 'compact_boundary') { st.lastContext = Number(e.compactMetadata?.postTokens ?? 0) || 0; st.compactions++; } } catch { /* skip */ }
               continue;
             }
+            if (line.includes('"turn_duration"')) { try { const e = JSON.parse(line); if (e.subtype === 'turn_duration' && !e.isSidechain) { st.turns++; st.workMs += Number(e.durationMs) || 0; } } catch { /* skip */ } continue; }
             if (!line.includes('"usage"')) continue;
             try { const e = JSON.parse(line); if (e.type !== 'assistant' || e.isSidechain) continue; const u = usageOf(e.message?.usage); if (!u) continue;
+              if (typeof e.gitBranch === 'string' && e.gitBranch) st.branch = e.gitBranch; if (typeof e.version === 'string' && e.version) st.version = e.version; if (typeof e.cwd === 'string' && e.cwd) st.cwd = e.cwd; if (typeof e.effort === 'string' && e.effort) st.effort = e.effort;
+              if (!st.startedAt && e.timestamp) st.startedAt = String(e.timestamp);
+              for (const b of Array.isArray(e.message?.content) ? e.message.content : []) if (b?.type === 'tool_use') { st.tools.set(String(b.id), String(b.name)); if (FILE_TOOLS.has(b.name)) { const f = b.input?.file_path ?? b.input?.notebook_path; if (typeof f === 'string' && f) st.files.add(f); } }
               const key = String(e.message?.id ?? e.uuid); const model = String(e.message?.model ?? '');
               if (model.startsWith('<')) continue;   // synthetic messages
               st.byMsg.set(key, { day: dayIn(String(e.timestamp ?? ''), tz), model, u }); st.lastContext = u.input + u.cacheRead + u.cacheWrite; st.lastModel = model; } catch { /* skip */ }
@@ -173,10 +218,10 @@ export function scanUsageInc(file: string, tz: string, st: UsageState): { rows: 
     const k = `${day}|${model}`; const r = agg.get(k) ?? { day, model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0 };
     r.input += u.input; r.output += u.output; r.cacheRead += u.cacheRead; r.cacheWrite += u.cacheWrite; r.messages++; agg.set(k, r);
   }
-  return { rows: [...agg.values()], lastContext: st.lastContext, lastModel: st.lastModel };
+  return { rows: [...agg.values()], lastContext: st.lastContext, lastModel: st.lastModel, meta: metaOf(st) };
 }
 /** Token usage per day and model (whole file, once). */
-export function scanUsage(file: string, tz = 'UTC'): { rows: UsageRow[]; lastContext: number; lastModel: string } { return scanUsageInc(file, tz, newUsageState()); }
+export function scanUsage(file: string, tz = 'UTC'): { rows: UsageRow[]; lastContext: number; lastModel: string; meta: SessionMeta } { return scanUsageInc(file, tz, newUsageState()); }
 import { readFileSync } from 'node:fs';
 /** The calendar day (YYYY-MM-DD) a timestamp falls on in the owner's time zone. */
 const dayIn = (ts: string, tz: string): string => { const d = new Date(ts); if (isNaN(+d)) return ts.slice(0, 10); try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); } catch { return ts.slice(0, 10); } };
