@@ -18,7 +18,7 @@ struct HomeView: View {
                 Section {
                     HStack(spacing: 8) {
                         TextField("Tell the assistant…", text: $quick, axis: .vertical).lineLimit(1...4).focused($focused).onSubmit { Task { await capture() } }
-                        Button { Task { await capture() } } label: { if busy { ProgressView() } else { Image(systemName: "arrow.up") } }
+                        Button { Task { await capture() } } label: { Group { if busy { ProgressView() } else { Image(systemName: "arrow.up") } }.frame(width: 44, height: 44) }
                             .buttonStyle(.glassProminent).disabled(quick.trimmingCharacters(in: .whitespaces).isEmpty || busy).accessibilityLabel("Send")
                     }
                     if let reply { Text(reply).font(.footnote).foregroundStyle(.secondary) }

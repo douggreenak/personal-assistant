@@ -52,7 +52,7 @@ struct SessionView: View {
                 if let q = model.live?.queue, !q.isEmpty { QueueCard(items: q, model: model) }
                 if showKeys { KeyRow(model: model).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 if let s = model.live?.screen?.suggestion, text.isEmpty, model.state == .idle {
-                    Button { text = s; focused = true } label: { Label(s, systemImage: "sparkles").lineLimit(1).font(.footnote) }.buttonStyle(.glass)
+                    Button { text = s; focused = true } label: { Label(s, systemImage: "sparkles").lineLimit(1).font(.footnote) }.buttonStyle(.glass).frame(minHeight: 44)
                 }
                 if !slashMatches.isEmpty { SlashList(matches: slashMatches) { c in text = "/" + c.name + " "; } }
                 if !attached.isEmpty { AttachmentChips(paths: attached) { p in attached.removeAll { $0 == p } } }
@@ -71,7 +71,7 @@ struct SessionView: View {
     var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
             PhotosPicker(selection: $photos, maxSelectionCount: 4, matching: .images) {
-                Image(systemName: uploading ? "hourglass" : "photo.on.rectangle").foregroundStyle(.primary).frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+                Image(systemName: uploading ? "hourglass" : "photo.on.rectangle").foregroundStyle(.primary).frame(width: 44, height: 44).contentShape(.circle).glassEffect(.regular.interactive(), in: .circle)
             }.buttonStyle(.plain).accessibilityLabel("Attach pictures")
             TextField(model.running ? "Message Claude" : "Session stopped", text: $text, axis: .vertical)
                 .lineLimit(1...6).focused($focused)
@@ -79,10 +79,10 @@ struct SessionView: View {
                 .glassCard(22, interactive: true)
                 .onSubmit { Task { await send() } }
             if model.state == .working {
-                Button { Task { await model.interrupt() } } label: { Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.tint(.red).interactive(), in: .circle) }
+                Button { Task { await model.interrupt() } } label: { Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 44, height: 44).contentShape(.circle).glassEffect(.regular.tint(.red).interactive(), in: .circle) }
                     .buttonStyle(.plain).accessibilityLabel("Interrupt")
             }
-            Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.tint(canSend ? .accentColor : .gray).interactive(), in: .circle) }
+            Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(.circle).glassEffect(.regular.tint(canSend ? .accentColor : .gray).interactive(), in: .circle) }
                 .buttonStyle(.plain).disabled(!canSend).opacity(canSend ? 1 : 0.55).accessibilityLabel("Send")
         }
     }
@@ -135,7 +135,7 @@ struct SessionView: View {
                     Button { renameText = model.title; showRename = true } label: { Label("Rename", systemImage: "pencil") }
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
                 }
-            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Session actions")
+            } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }.accessibilityLabel("Session actions")
         }
     }
 }
@@ -183,7 +183,7 @@ struct QueueCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Queued — sent when Claude is ready").font(.caption).foregroundStyle(.secondary)
             ForEach(Array(items.enumerated()), id: \.offset) { i, t in
-                HStack { Text(t).lineLimit(2).font(.footnote); Spacer(); Button { Task { await model.unqueue(index: i, text: t) } } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).accessibilityLabel("Remove queued message") }
+                HStack { Text(t).lineLimit(2).font(.footnote); Spacer(); Button { Task { await model.unqueue(index: i, text: t) } } label: { Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Remove queued message") }
             }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading).glassCard(16)
@@ -198,7 +198,7 @@ struct SlashList: View {
             ForEach(matches) { c in
                 Button { pick(c) } label: {
                     HStack(alignment: .firstTextBaseline) { Text("/" + c.name).font(.footnote.monospaced().weight(.semibold)); Text(c.description).font(.caption).foregroundStyle(.secondary).lineLimit(1); Spacer() }
-                        .padding(.horizontal, 12).padding(.vertical, 8).contentShape(.rect)
+                        .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
                 }.buttonStyle(.plain)
             }
         }.glassCard(16)
@@ -212,8 +212,8 @@ struct AttachmentChips: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack { ForEach(paths, id: \.self) { p in
                 HStack(spacing: 4) { Image(systemName: "photo"); Text(p.split(separator: "/").last.map(String.init) ?? p).lineLimit(1).font(.caption)
-                    Button { remove(p) } label: { Image(systemName: "xmark") }.buttonStyle(.plain) }
-                    .padding(.horizontal, 10).padding(.vertical, 6).glassCapsule()
+                    Button { remove(p) } label: { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Remove attachment") }
+                    .padding(.leading, 12).padding(.trailing, 2).frame(minHeight: 44).glassCapsule()
             } }
         }
     }
@@ -232,12 +232,12 @@ struct KeyRow: View {
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
                     ForEach(keys, id: \.2) { icon, label, key in
-                        Button { Task { await model.keys([key!]) } } label: { Label(label, systemImage: icon).labelStyle(.titleAndIcon).font(.footnote) }
-                            .buttonStyle(.glass).controlSize(.small)
+                        Button { Task { await model.keys([key!]) } } label: { Label(label, systemImage: icon).labelStyle(.titleAndIcon).font(.footnote).frame(minWidth: 32, minHeight: 32) }
+                            .buttonStyle(.glass)
                     }
                     if !compactSet {
                         ForEach(["y", "n", "1", "2", "3", "C-c"], id: \.self) { k in
-                            Button(k == "C-c" ? "^C" : k) { Task { await model.keys([k]) } }.buttonStyle(.glass).controlSize(.small).font(.footnote.monospaced())
+                            Button { Task { await model.keys([k]) } } label: { Text(k == "C-c" ? "^C" : k).font(.footnote.monospaced()).frame(minWidth: 32, minHeight: 32) }.buttonStyle(.glass)
                         }
                     }
                 }

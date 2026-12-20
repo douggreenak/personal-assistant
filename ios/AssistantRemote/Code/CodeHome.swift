@@ -79,11 +79,11 @@ struct CodeHome: View {
         .navigationTitle("Code")
         .refreshable { await load() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { Button { showAddProject = true } label: { Image(systemName: "folder.badge.plus") }.accessibilityLabel("Add project") }
+            ToolbarItem(placement: .topBarTrailing) { Button { showAddProject = true } label: { Image(systemName: "folder.badge.plus").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }.accessibilityLabel("Add project") }
             // Not .bottomBar: on iPhone the tab bar covers it.
             ToolbarItemGroup(placement: .topBarLeading) {
-                Button { showUsage = true } label: { Image(systemName: "chart.bar") }.accessibilityLabel("Usage")
-                Button { showServer = true } label: { Image(systemName: "server.rack") }.accessibilityLabel("Server")
+                Button { showUsage = true } label: { Image(systemName: "chart.bar").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }.accessibilityLabel("Usage")
+                Button { showServer = true } label: { Image(systemName: "server.rack").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }.accessibilityLabel("Server")
             }
         }
     }

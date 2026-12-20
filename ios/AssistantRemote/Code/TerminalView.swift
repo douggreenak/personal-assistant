@@ -36,14 +36,14 @@ struct TerminalView: View {
                 TextField("Type into the terminal", text: $line).plainInput()
                     .padding(.horizontal, 14).padding(.vertical, 10).glassCard(20, interactive: true)
                     .onSubmit { Task { await submit() } }
-                Button { Task { await submit() } } label: { Image(systemName: "return").font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.tint(.accentColor).interactive(), in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send line")
+                Button { Task { await submit() } } label: { Image(systemName: "return").font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(.circle).glassEffect(.regular.tint(.accentColor).interactive(), in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send line")
             }.padding(.horizontal, 10).padding(.bottom, 8)
         }
         .navigationTitle("Terminal").inlineTitle()
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu { Button("Fit width") { fitAll = true; zoom = 1 }; Button("Readable size") { fitAll = false; zoom = 1 }; Button("Smaller") { fitAll = false; zoom = max(0.6, zoom - 0.15) }; Button("Larger") { fitAll = false; zoom = min(2, zoom + 0.15) } } label: { Image(systemName: "textformat.size") }
+                Menu { Button("Fit width") { fitAll = true; zoom = 1 }; Button("Readable size") { fitAll = false; zoom = 1 }; Button("Smaller") { fitAll = false; zoom = max(0.6, zoom - 0.15) }; Button("Larger") { fitAll = false; zoom = min(2, zoom + 0.15) } } label: { Image(systemName: "textformat.size").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
             }
         }
         .task(id: phase) {
@@ -78,7 +78,7 @@ struct SessionUsageSheet: View {
         }
         .groupedList()
         .navigationTitle("Usage").inlineTitle()
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await model.loadExtras() }
     }
     func row(_ k: String, _ v: String) -> some View { HStack { Text(k); Spacer(); Text(v).foregroundStyle(.secondary).monospacedDigit() } }

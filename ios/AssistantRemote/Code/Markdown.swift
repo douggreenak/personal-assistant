@@ -62,8 +62,8 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             if !lang.isEmpty {
                 HStack { Text(lang).font(.caption2.monospaced()).foregroundStyle(.secondary); Spacer()
-                    Button { Clipboard.copy(text); Haptic.success() } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.plain).font(.caption).accessibilityLabel("Copy code") }
-                    .padding(.horizontal, 10).padding(.top, 6)
+                    Button { Clipboard.copy(text); Haptic.success() } label: { Image(systemName: "doc.on.doc").font(.caption).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Copy code") }
+                    .padding(.leading, 10).padding(.trailing, 2)
             }
             ScrollView([.vertical, .horizontal]) {
                 Text(text.isEmpty ? " " : text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)

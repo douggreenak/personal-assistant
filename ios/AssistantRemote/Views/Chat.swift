@@ -36,10 +36,10 @@ struct ChatView: View {
                             if !images.isEmpty { Text("\(images.count) 📎").font(.footnote) }
                         }
                         HStack(alignment: .bottom, spacing: 8) {
-                            PhotosPicker(selection: $photos, maxSelectionCount: 5, matching: .images) { Image(systemName: "photo").frame(width: 40, height: 40) }.buttonStyle(.glass)
+                            PhotosPicker(selection: $photos, maxSelectionCount: 5, matching: .images) { Image(systemName: "photo").frame(width: 44, height: 44) }.buttonStyle(.glass)
                             TextField(asking ? "Ask a question" : "Say or paste something", text: $text, axis: .vertical).lineLimit(1...5)
                                 .padding(.horizontal, 14).padding(.vertical, 10).glassCard(22, interactive: true)
-                            Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 40, height: 40) }
+                            Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 44, height: 44) }
                                 .buttonStyle(.glassProminent).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || busy)
                         }
                     }.padding(12)

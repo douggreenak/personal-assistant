@@ -68,7 +68,7 @@ struct TicketDetailView: View {
                         }
                     }
                 }
-                Section { HStack { TextField("Add a comment", text: $comment, axis: .vertical); Button("Post") { Task { await post() } }.buttonStyle(.glass).disabled(comment.trimmingCharacters(in: .whitespaces).isEmpty) } }
+                Section { HStack { TextField("Add a comment", text: $comment, axis: .vertical); Button { Task { await post() } } label: { Text("Post").frame(minWidth: 32, minHeight: 32) }.buttonStyle(.glass).disabled(comment.trimmingCharacters(in: .whitespaces).isEmpty) } }
             } else { ProgressView() }
         }
         .groupedList()

@@ -72,7 +72,7 @@ struct ThinkingRow: View {
     @State private var open = false
     var body: some View {
         DisclosureGroup(isExpanded: $open) { Text(text).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) } label: {
-            Label("Thinking", systemImage: "brain").font(.footnote).foregroundStyle(.secondary)
+            Label("Thinking", systemImage: "brain").font(.footnote).foregroundStyle(.secondary).frame(minHeight: 44, alignment: .leading).contentShape(.rect)
         }
     }
 }
@@ -115,7 +115,7 @@ struct ToolCallView: View {
                     if result == nil { ProgressView().controlSize(.mini) }
                     else { Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.tertiary) }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 9).contentShape(.rect)
+                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
             }.buttonStyle(.plain)
             if open { detail.padding(.horizontal, 10).padding(.bottom, 10).transition(.opacity) }
         }

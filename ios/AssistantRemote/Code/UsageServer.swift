@@ -41,7 +41,7 @@ struct UsageView: View {
         }
         .groupedList()
         .navigationTitle("Usage").inlineTitle()
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await loadPlan(force: false) }
         .task(id: days) { await loadUsage() }
         .refreshable { await loadUsage() }
@@ -87,13 +87,13 @@ struct ServerView: View {
             Section("tmux sessions") {
                 ForEach(tmux) { t in
                     HStack { VStack(alignment: .leading) { Text(t.title ?? t.name); Text(t.known ? t.name : "not managed by the app").font(.caption).foregroundStyle(.secondary) }; Spacer()
-                        Button("Stop", role: .destructive) { kill = t }.buttonStyle(.glass).controlSize(.small) }
+                        Button(role: .destructive) { kill = t } label: { Text("Stop").frame(minWidth: 32, minHeight: 32) }.buttonStyle(.glass) }
                 }
             }
         }
         .groupedList()
         .navigationTitle("Server").inlineTitle()
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await load() }
         .refreshable { await load() }
         .confirmationDialog("Stop this tmux session?", isPresented: Binding(get: { kill != nil }, set: { if !$0 { kill = nil } }), titleVisibility: .visible) {

@@ -103,7 +103,7 @@ struct ErrorBanner: View {
             Image(systemName: "wifi.exclamationmark")
             Text(text).font(.footnote).lineLimit(2)
             Spacer(minLength: 0)
-            if let retry { Button("Retry", action: retry).buttonStyle(.glass).controlSize(.small) }
+            if let retry { Button(action: retry) { Text("Retry").frame(minWidth: 32, minHeight: 32) }.buttonStyle(.glass) }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .glassCard(18, tint: .red)
