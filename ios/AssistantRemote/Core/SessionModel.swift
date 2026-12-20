@@ -38,11 +38,13 @@ final class SessionModel {
     /// Owned by the model, not by a SwiftUI .task, so a view being rebuilt or a task cancelled by navigation can't leave the screen loading forever.
     func beginPolling() {
         guard loop == nil else { return }
-        Task { await loadExtras() }
         loop = Task { [weak self] in
+            var extras = false
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.poll()
+                // Commands and usage wait until the transcript is on screen: the server's first usage scan of a big transcript can take seconds and would hold the transcript up.
+                if !extras && self.loadedFirst { extras = true; Task { await self.loadExtras() } }
                 let secs = self.state == .working ? 1.2 : 2.5
                 try? await Task.sleep(for: .seconds(secs))
             }
