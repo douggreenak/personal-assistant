@@ -1,7 +1,6 @@
 import SwiftUI
 import PhotosUI
 
-private struct PollKey: Hashable { var phase: ScenePhase; var kind: SessionModel.Kind }
 
 struct SessionView: View {
     @Environment(AppModel.self) private var app
@@ -30,11 +29,9 @@ struct SessionView: View {
         .navigationTitle(model.title.isEmpty ? "Session" : model.title)
         .inlineTitle()
         .toolbar { toolbar }
-        .task(id: PollKey(phase: phase, kind: model.kind)) {
-            guard phase == .active else { return }
-            Task { await model.loadExtras() }   // don't hold the first transcript load behind the commands/usage calls
-            while !Task.isCancelled { await model.poll(); try? await Task.sleep(for: .seconds(model.state == .working ? 1.2 : 2.5)) }
-        }
+        .onAppear { if phase == .active { model.beginPolling() } }
+        .onDisappear { model.stopPolling() }
+        .onChange(of: phase) { _, p in if p == .active { model.beginPolling() } else { model.stopPolling() } }
         .sheet(isPresented: $showTerminal) { NavigationStack { TerminalView(model: model) }.presentationDetents([.large]) }
         .sheet(isPresented: $showUsage) { NavigationStack { SessionUsageSheet(model: model) }.presentationDetents([.medium, .large]) }
         .alert("Rename session", isPresented: $showRename) {

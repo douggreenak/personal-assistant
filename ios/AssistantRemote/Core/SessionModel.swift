@@ -32,14 +32,33 @@ final class SessionModel {
     var running: Bool { live?.running ?? false }
 
     // MARK: polling
+    var attempts = 0
+    var diag = ""
+    private var loop: Task<Void, Never>?
+    /// Owned by the model, not by a SwiftUI .task, so a view being rebuilt or a task cancelled by navigation can't leave the screen loading forever.
+    func beginPolling() {
+        guard loop == nil else { return }
+        Task { await loadExtras() }
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.poll()
+                let secs = self.state == .working ? 1.2 : 2.5
+                try? await Task.sleep(for: .seconds(secs))
+            }
+        }
+    }
+    func stopPolling() { loop?.cancel(); loop = nil }
+
     func poll() async {
-        guard let api = app.api else { return }
+        attempts += 1
+        guard let api = app.api else { diag = "No server address or token."; error = diag; return }
         do {
             let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)], timeout: 12) : try await api.get(prefix + "/live", ["tail": "40"], timeout: 12)
             if !loadedFirst { loadedFirst = true; start = r.start ?? 0 }
             merge(r.msgs); next = r.next; live = r; if !r.title.isEmpty { title = r.title }
             error = nil; app.online = true
-        } catch is CancellationError { return
+        } catch is CancellationError { diag = "request cancelled (try \(attempts))"; return
         } catch { self.error = error.localizedDescription; if (error as? APIError)?.status == 0 { app.online = false } }
     }
 
