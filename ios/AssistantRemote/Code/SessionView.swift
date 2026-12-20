@@ -30,7 +30,7 @@ struct SessionView: View {
         .inlineTitle()
         .toolbar { toolbar }
         .onAppear { if phase == .active { model.beginPolling() } }
-        .onDisappear { model.stopPolling() }
+        // No stop on disappear: SwiftUI can send a stray onDisappear right after onAppear when a second session opens (it killed the loop before its first request finished). The loop holds the model weakly and ends by itself once the screen is gone.
         .onChange(of: phase) { _, p in if p == .active { model.beginPolling() } else { model.stopPolling() } }
         .sheet(isPresented: $showTerminal) { NavigationStack { TerminalView(model: model) }.presentationDetents([.large]) }
         .sheet(isPresented: $showUsage) { NavigationStack { SessionUsageSheet(model: model) }.presentationDetents([.medium, .large]) }
