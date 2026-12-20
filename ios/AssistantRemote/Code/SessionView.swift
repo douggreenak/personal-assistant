@@ -71,19 +71,19 @@ struct SessionView: View {
     var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
             PhotosPicker(selection: $photos, maxSelectionCount: 4, matching: .images) {
-                Image(systemName: uploading ? "hourglass" : "photo.on.rectangle").frame(width: 40, height: 40)
-            }.buttonStyle(.glass).accessibilityLabel("Attach pictures")
+                Image(systemName: uploading ? "hourglass" : "photo.on.rectangle").foregroundStyle(.primary).frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+            }.buttonStyle(.plain).accessibilityLabel("Attach pictures")
             TextField(model.running ? "Message Claude" : "Session stopped", text: $text, axis: .vertical)
                 .lineLimit(1...6).focused($focused)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .glassCard(22, interactive: true)
                 .onSubmit { Task { await send() } }
             if model.state == .working {
-                Button { Task { await model.interrupt() } } label: { Image(systemName: "stop.fill").frame(width: 40, height: 40) }
-                    .buttonStyle(.glassProminent).tint(.red).accessibilityLabel("Interrupt")
+                Button { Task { await model.interrupt() } } label: { Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.tint(.red).interactive(), in: .circle) }
+                    .buttonStyle(.plain).accessibilityLabel("Interrupt")
             }
-            Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 40, height: 40) }
-                .buttonStyle(.glassProminent).disabled(!canSend).accessibilityLabel("Send")
+            Button { Task { await send() } } label: { Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.tint(canSend ? .accentColor : .gray).interactive(), in: .circle) }
+                .buttonStyle(.plain).disabled(!canSend).opacity(canSend ? 1 : 0.55).accessibilityLabel("Send")
         }
     }
     var canSend: Bool { (!text.trimmingCharacters(in: .whitespaces).isEmpty || !attached.isEmpty) && !model.sending && model.running }
@@ -112,7 +112,7 @@ struct SessionView: View {
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            HStack(spacing: 6) { StateDot(state: model.state); Text(model.state.label).font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 6) { StateDot(state: model.state); Text(model.state.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {

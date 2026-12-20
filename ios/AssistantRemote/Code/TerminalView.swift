@@ -7,36 +7,51 @@ struct TerminalView: View {
     var model: SessionModel
     @State private var screen: TermReply?
     @State private var line = ""
-    @State private var fontSize: CGFloat = 10
+    @State private var rendered = AttributedString("Loading…")
+    @State private var zoom: CGFloat = 1
+    @State private var fitAll = false   // true: shrink so every column is on screen (tiny on a wide terminal)
 
     var body: some View {
         VStack(spacing: 8) {
-            ScrollView([.horizontal, .vertical]) {
-                Text(screen?.text ?? (screen?.running == false ? "The session is not running." : "Loading…"))
-                    .font(.system(size: fontSize, design: .monospaced)).textSelection(.enabled)
-                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            GeometryReader { geo in
+                // A monospaced glyph is about 0.6 em wide. The pane can be much wider than a phone (170 columns here), so by default
+                // keep the text readable and scroll sideways; "Fit width" shrinks it until every column is on screen.
+                let cols = CGFloat(max(20, screen?.cols ?? 80))
+                let fit = (geo.size.width - 20) / (cols * 0.605)
+                let size = fitAll ? min(20, max(2.5, fit)) : min(20, max(6.5, fit)) * zoom
+                ScrollView([.horizontal, .vertical]) {
+                    Text(rendered)
+                        .font(.system(size: size, design: .monospaced)).lineSpacing(0)
+                        .textSelection(.enabled).fixedSize(horizontal: true, vertical: true)
+                        .padding(10).frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
+                }
+                .defaultScrollAnchor(.bottomLeading)
             }
-            .background(.black.opacity(0.85), in: .rect(cornerRadius: 18))
-            .foregroundStyle(.white)
+            .background(Color(white: 0.11), in: .rect(cornerRadius: 18))
+            .foregroundStyle(Color(white: 0.92))
+            .clipShape(.rect(cornerRadius: 18))
             .padding(.horizontal, 10)
             KeyRow(model: model).padding(.horizontal, 10)
             HStack(spacing: 8) {
                 TextField("Type into the terminal", text: $line).plainInput()
                     .padding(.horizontal, 14).padding(.vertical, 10).glassCard(20, interactive: true)
                     .onSubmit { Task { await submit() } }
-                Button { Task { await submit() } } label: { Image(systemName: "return").frame(width: 40, height: 40) }.buttonStyle(.glassProminent).accessibilityLabel("Send line")
+                Button { Task { await submit() } } label: { Image(systemName: "return").font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.tint(.accentColor).interactive(), in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send line")
             }.padding(.horizontal, 10).padding(.bottom, 8)
         }
         .navigationTitle("Terminal").inlineTitle()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu { Button("Smaller") { fontSize = max(7, fontSize - 1) }; Button("Larger") { fontSize = min(18, fontSize + 1) } } label: { Image(systemName: "textformat.size") }
+                Menu { Button("Fit width") { fitAll = true; zoom = 1 }; Button("Readable size") { fitAll = false; zoom = 1 }; Button("Smaller") { fitAll = false; zoom = max(0.6, zoom - 0.15) }; Button("Larger") { fitAll = false; zoom = min(2, zoom + 0.15) } } label: { Image(systemName: "textformat.size") }
             }
         }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled { screen = await model.terminal() ?? screen; try? await Task.sleep(for: .seconds(1.2)) }
+        }
+        .onChange(of: screen?.text) { _, t in
+            if let t { rendered = ANSI.render(t) } else if screen?.running == false { rendered = AttributedString("The session is not running.") }
         }
     }
     func submit() async {
