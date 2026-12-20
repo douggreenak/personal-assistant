@@ -34,6 +34,7 @@ import { latestMacRelease, openMacDownload, publicRelease, macHeartbeat, listMac
 
 import { HttpError } from './errors.ts';
 import { kvSet } from './db.ts';
+import { toUtcIso } from './time.ts';
 import { WorkflowError, defaultWorkflow, listWorkflows, createWorkflow, updateWorkflow, deleteWorkflow, setDefaultWorkflow, promoteWorkflow, getWorkflow, PROMOTE_KEY } from './workflows.ts';
 const FILE_LIMIT = 25 * 1024 * 1024;
 const BACKUP_LIMIT = 400 * 1024 * 1024, IMAGE_BODY_LIMIT = 30 * 1024 * 1024, JSON_LIMIT = 1024 * 1024, AUDIO_LIMIT = 60 * 1024 * 1024;
@@ -214,7 +215,9 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
     if (path === '/items/facets' && method === 'GET') return send(res, 200, ctx.items.facets());
     if ((m = /^\/items\/([\w-]+)$/.exec(path)) && method === 'PATCH') {
       const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.');
-      const b = await readJson(req); const up = ctx.items.update(it.id, b, 'owner');
+      const b = await readJson(req);
+      if (typeof b.dueAt === 'string' && b.dueAt) { const iso = toUtcIso(b.dueAt, ctx.cfg.tz); if (!iso) throw new HttpError(400, 'dueAt must be a date/time or empty.'); b.dueAt = iso; }   // local wall time in the owner's zone → UTC
+      const up = ctx.items.update(it.id, b, 'owner');
       if (it.backend === 'canopy' && ctx.canopy && (b.title !== undefined || b.detail !== undefined || b.dueAt !== undefined)) await ctx.canopy.patchTask(it.backendRef!, { ...(up.title !== it.title && { title: up.title }), ...(up.detail !== it.detail && { description: up.detail }), ...(up.dueAt !== it.dueAt && up.dueAt && { dueDate: up.dueAt.slice(0, 10) }) }).catch((e) => console.error('[canopy] update failed', (e as Error).message));
       return send(res, 200, { item: up });
     }

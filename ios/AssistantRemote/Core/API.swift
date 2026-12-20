@@ -75,6 +75,11 @@ struct API: Sendable {
         return try JSONDecoder().decode(R.self, from: out).path
     }
 
+    /// Raw file body with its name in the query (item attachments); returns the server's reply.
+    func attach(_ path: String, name: String, mime: String, data: Data) async throws -> Data {
+        try await run(request("POST", path, query: [URLQueryItem(name: "name", value: name)], body: data, contentType: mime, timeout: 120))
+    }
+
     func bytes(_ path: String, _ query: [String: String]) async throws -> Data {
         try await run(request("GET", path, query: query.map { URLQueryItem(name: $0.key, value: $0.value) }, timeout: 60))
     }

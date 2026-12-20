@@ -56,29 +56,6 @@ struct HomeView: View {
     }
 }
 
-struct ItemRow: View {
-    @Environment(AppModel.self) private var app
-    var item: Item
-    var changed: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(item.title)
-            HStack(spacing: 8) {
-                if let s = item.stageLabel { Label(s, systemImage: "arrow.right.circle").font(.caption) }
-                if let d = item.dueAt { Label(d.shortTime, systemImage: "calendar").font(.caption) }
-                if let p = item.priority, p == "high" || p == "urgent" { Text(p).font(.caption.bold()).foregroundStyle(.red) }
-            }.foregroundStyle(.secondary)
-        }
-        .swipeActions(edge: .leading) { Button { Task { await act("ack") } } label: { Label("Done", systemImage: "checkmark") }.tint(.green) }
-        .swipeActions(edge: .trailing) { Button { Task { await act("snooze", ["for": "2h"]) } } label: { Label("Snooze 2h", systemImage: "clock") }.tint(.orange)
-            Button { Task { await act("snooze", ["for": "tomorrow"]) } } label: { Label("Tomorrow", systemImage: "moon") }.tint(.indigo) }
-    }
-    func act(_ what: String, _ body: [String: Any] = [:]) async {
-        guard let api = app.api else { return }
-        _ = await app.track { try await api.post("/items/\(item.id)/\(what)", body) }; Haptic.success(); changed()
-    }
-}
-
 struct ApprovalCard: View {
     @Environment(AppModel.self) private var app
     var approval: Approval

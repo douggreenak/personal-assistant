@@ -34,7 +34,7 @@ struct MainTabs: View {
         TabView {
             Tab("Code", systemImage: "terminal") { CodeHome() }
             Tab("Home", systemImage: "house") { HomeView() }
-            Tab("Tickets", systemImage: "ticket") { TicketsView() }
+            Tab("Items", systemImage: "checklist") { ItemsView() }
             Tab("Settings", systemImage: "gearshape") { SettingsView() }
         }
         .minimizeTabBar()

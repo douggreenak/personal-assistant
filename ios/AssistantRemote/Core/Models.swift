@@ -194,16 +194,30 @@ struct ExternalSession: Decodable, Identifiable, Hashable {
 struct ExternalReply: Decodable { var sessions: [ExternalSession] }
 
 // MARK: - Items, tickets, approvals
+/// A task or a ticket (one record). Tasks have no workflow; tickets do. Everything past the basics is optional so an older server still decodes.
 struct Item: Decodable, Identifiable, Hashable {
     var id: String
+    var number: Int?
     var kind: String
     var title: String
     var detail: String?
     var state: String
+    var pipelineId: String?
+    var stageId: String?
     var stageLabel: String?
+    var progress: Int?
     var dueAt: String?
     var priority: String?
+    var assignee: String?
+    var requester: String?
+    var category: String?
+    var tags: [String]?
+    var fields: [String: JSONValue]?
+    var createdAt: String?
+    var closedAt: String?
     var nagCount: Int?
+    var isTicket: Bool { kind == "ticket" }
+    var open: Bool { state == "open" }
 }
 struct ItemsReply: Decodable { var items: [Item] }
 
@@ -217,23 +231,15 @@ struct Approval: Decodable, Identifiable, Hashable {
 struct ApprovalsReply: Decodable { var approvals: [Approval] }
 struct ResultReply: Decodable { var result: String? ; var reply: String?; var answer: String? }
 
-struct Ticket: Decodable, Identifiable, Hashable {
-    var id: Int
-    var title: String
-    var description: String?
-    var pipelineId: String?
-    var stageId: String
-    var stageLabel: String
-    var open: Bool
-    var priority: String
-    var requester: String?
-    var assignee: String?
-    var dueAt: String?
-    var updatedAt: String?
+struct ItemEvent: Decodable, Identifiable, Hashable {
+    var at: String; var actor: String; var type: String; var data: JSONValue?
+    var id: String { "\(at)|\(actor)|\(type)|\(data?.pretty ?? "")" }
 }
-struct TicketsReply: Decodable { var tickets: [Ticket] }
-struct TicketEvent: Decodable, Identifiable, Hashable { var id: Int; var at: String; var actor: String; var type: String; var data: JSONValue? }
-struct TicketDetail: Decodable { var ticket: Ticket; var events: [TicketEvent] }
+struct FieldDef: Decodable, Identifiable, Hashable { var id: String; var label: String; var type: String; var options: [String]? }
 struct Stage: Decodable, Identifiable, Hashable { var id: String; var label: String }
-struct Pipeline: Decodable, Identifiable, Hashable { var id: String; var name: String; var stages: [Stage]; var isDefault: Bool }
-struct PipelinesReply: Decodable { var pipelines: [Pipeline] }
+struct Workflow: Decodable, Identifiable, Hashable { var id: String; var name: String; var stages: [Stage]; var fields: [FieldDef]; var isDefault: Bool }
+struct WorkflowsReply: Decodable { var pipelines: [Workflow]; var promote: String? }
+struct LinkedItem: Decodable, Hashable { var id: String; var number: Int; var title: String; var state: String }
+struct ItemLink: Decodable, Identifiable, Hashable { var kind: String; var direction: String; var item: LinkedItem; var id: String { "\(kind)|\(direction)|\(item.id)" } }
+struct ItemFile: Decodable, Identifiable, Hashable { var id: Int; var name: String; var size: Int; var mime: String; var at: String }
+struct ItemDetail: Decodable { var item: Item; var workflow: Workflow?; var events: [ItemEvent]; var links: [ItemLink]; var files: [ItemFile] }

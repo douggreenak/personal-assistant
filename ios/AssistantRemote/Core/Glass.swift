@@ -112,6 +112,7 @@ struct ErrorBanner: View {
 }
 
 extension String {
+    var isoDate: Date? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: self) ?? ISO8601DateFormatter().date(from: self) }
     var shortTime: String {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let g = ISO8601DateFormatter()
@@ -119,6 +120,7 @@ extension String {
         return d.formatted(.relative(presentation: .named))
     }
 }
+extension Date { var isoString: String { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.string(from: self) } }
 func compact(_ n: Int) -> String { n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1e6) : n >= 1000 ? String(format: "%.1fk", Double(n) / 1e3) : String(n) }
 
 #if os(macOS)

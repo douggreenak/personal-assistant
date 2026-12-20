@@ -155,6 +155,8 @@ test('items: create / edit / stage / complete / drop through the management API,
     const e = await s.call('PATCH', '/items/' + id.slice(0, 8), { title: 'File taxes (extension)', priority: 'urgent', dueAt: '2026-12-05' });
     assert.equal(e.status, 200); assert.equal(e.json.item.title, 'File taxes (extension)'); assert.equal(e.json.item.priority, 'urgent');
     assert.equal((await s.call('PATCH', '/items/ffffffff', { title: 'x' })).status, 404);
+    assert.equal((await s.call('PATCH', '/items/' + id, { dueAt: '2026-12-05T09:00' })).json.item.dueAt, '2026-12-05T18:00:00.000Z');   // local wall time → UTC
+    assert.equal((await s.call('PATCH', '/items/' + id, { dueAt: null })).json.item.dueAt, null);
 
     const st = await s.call('POST', `/items/${k.json.item.id}/stage`, { stageId: 'diagnosing' });
     assert.equal(st.json.item.stageLabel, 'Diagnosing'); assert.equal(s.fakes.tickets[0].stageId, 'diagnosing');
@@ -166,7 +168,7 @@ test('items: create / edit / stage / complete / drop through the management API,
     const drop = await s.call('POST', `/items/${r.json.item.id}/drop`); assert.equal(drop.json.item.state, 'dropped');
     assert.equal((await s.call('POST', '/items/ffffffff/complete')).status, 404);
 
-    const hist = await s.call('GET', '/items/' + id); assert.deepEqual(hist.json.events.map((x: any) => x.type), ['created', 'updated', 'stage', 'completed']);
+    const hist = await s.call('GET', '/items/' + id); assert.deepEqual(hist.json.events.map((x: any) => x.type), ['created', 'updated', 'updated', 'stage', 'completed']);
     assert.ok(hist.json.events.every((x: any) => x.actor === 'owner'));
     assert.equal((await s.call('GET', '/items?state=done')).json.items.length, 1);
     assert.equal((await s.call('GET', '/items?state=all&limit=2')).json.items.length, 2);
