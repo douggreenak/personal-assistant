@@ -16,6 +16,8 @@ struct API: Sendable {
         if !query.isEmpty { c.queryItems = query }
         var r = URLRequest(url: c.url!, timeoutInterval: timeout)
         r.httpMethod = method
+        // The server drops idle keep-alive connections after ~5 s. A pooled connection reused after that can hang until the timeout (seen when opening a second session), so never reuse one.
+        r.setValue("close", forHTTPHeaderField: "Connection")
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body { r.httpBody = body; if let contentType { r.setValue(contentType, forHTTPHeaderField: "Content-Type") } }
         return r
