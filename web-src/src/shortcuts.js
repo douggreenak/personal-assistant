@@ -37,7 +37,7 @@ export const SHORTCUTS = [
     ['n', 'New (item, message or connector, depending on the page)'], ['r', 'Refresh this page'], ['t', 'Switch light / dark'], ['Ctrl Enter', 'Submit a dialog or the quick-capture box']]],
   ['Go to', [['g h', 'Home'], ['g i', 'Items'], ['g c', 'Chat'], ['g k', 'Code'], ['g b', 'Inbox'], ['g a', 'Approvals'], ['g o', 'Connectors'], ['g y', 'System'], ['g s', 'Settings'], ['1 – 9', 'Jump to a page by its position in the menu']]],
   ['Lists (Items, Inbox, Approvals, Home)', [['j / k', 'Select next / previous'], ['Enter', 'Open the selected row'], ['x', 'Done (item) · approve (approval) · skip (message)'], ['e', 'Edit the selected item'], ['h', 'History of the selected item'],
-    ['s', 'Snooze the selected reminder 2 hours'], ['Delete', 'Drop (item) · reject (approval)'], ['Shift R', 'Process the selected message again']]],
+    ['s', 'Snooze the selected item 2 hours'], ['Delete', 'Drop (item) · reject (approval)'], ['Shift R', 'Process the selected message again']]],
 ];
 export function showHelp() {
   const { close } = dialog({ title: 'Keyboard shortcuts', fullscreen: true, dismissable: true,

@@ -17,7 +17,7 @@ const p = (await api('/code/projects', { folder: 'demo', create: true })).projec
 await api(`/code/sessions/${s.id}/send`, { text: 'hello' }); await wait(2500); await api(`/code/sessions/${s.id}/send`, { text: 'PERMISSION go' }); await wait(2500);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/snap/bin/chromium', args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ viewport: { width: 1100, height: 760 } })).newPage(); await page.goto(base + '/'); await page.locator('md-outlined-text-field[label="Password"]').first().evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, PW); await page.locator('md-filled-button', { hasText: 'Sign in' }).click(); await wait(1500);
-const delays = { items: 0, chat: 0 }; await page.route('**/*', async (route) => { const u = new URL(route.request().url()); const k = u.pathname === '/items' ? 'items' : u.pathname === '/chat' ? 'chat' : null; if (k && delays[k]) await wait(delays[k]); await route.continue().catch(() => {}); });
+const delays = { items: 0 }; await page.route('**/*', async (route) => { const u = new URL(route.request().url()); const k = u.pathname === '/items' ? 'items' : u.pathname === '/chat' ? 'chat' : null; if (k && delays[k]) await wait(delays[k]); await route.continue().catch(() => {}); });
 // 1. a slow page: the whole-page loader
 delays.items = 4000; await page.goto(base + '/#/items'); await wait(1000); await page.screenshot({ path: process.env.SHOTS + '/wheel-page.png' });
 console.log('1s into a slow page   : opacity', await page.evaluate(() => getComputedStyle(document.querySelector('.loading')).opacity));
@@ -25,11 +25,8 @@ await wait(3500); delays.items = 0;
 // 2. a FAST page must not flash the loader: sample opacity every 20ms during the change
 await page.goto(base + '/#/inbox'); const seen = await page.evaluate(() => new Promise((res) => { let max = 0; const t0 = performance.now(); const tick = () => { const e = document.querySelector('.loading'); if (e) max = Math.max(max, Number(getComputedStyle(e).opacity)); if (performance.now() - t0 < 700) requestAnimationFrame(tick); else res(max); }; location.hash = '#/tickets'; tick(); }));
 console.log('fast page change      : max loader opacity seen', seen.toFixed(2), '(0 = never visible)');
-// 3. chat: typing dots while waiting for a reply
-delays.chat = 3500; await page.goto(base + '/#/chat'); await wait(800); await page.locator('.composer textarea').fill('hello'); await page.keyboard.press('Enter'); await wait(1200);
-await page.screenshot({ path: process.env.SHOTS + '/wheel-chat.png' });
 // 4. dark theme + the 8 second "still working" note
-delays.chat = 0; await page.emulateMedia({ colorScheme: 'dark' }); delays.items = 12000; await page.goto(base + '/#/items'); await wait(9500);
+await page.emulateMedia({ colorScheme: 'dark' }); delays.items = 12000; await page.goto(base + '/#/items'); await wait(9500);
 console.log('9.5s: slow note opacity', await page.evaluate(() => getComputedStyle(document.querySelector('.loading-slow')).opacity));
 await page.screenshot({ path: process.env.SHOTS + '/wheel-slow-dark.png' });
 // 5. reduced motion

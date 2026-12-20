@@ -11,15 +11,16 @@ import { initShortcuts, showHelp } from './shortcuts.js';
 import { itemDialog } from './pages/items.js';
 import { applyTheme, prefs, isDark } from './theme.js';
 import home from './pages/home.js'; import items from './pages/items.js'; import inbox from './pages/inbox.js';
-import code from './pages/code.js'; import tickets from './pages/tickets.js';
+import code from './pages/code.js'; import item from './pages/item.js';
 import approvals from './pages/approvals.js'; import connectors from './pages/connectors.js'; import system from './pages/system.js'; import settings from './pages/settings.js';
 
 applyTheme();
 const PAGES = [
-  { id: 'home', label: 'Home', icon: 'home', fn: home }, { id: 'items', label: 'Items', icon: 'checklist', fn: items }, { id: 'tickets', label: 'Tickets', icon: 'confirmation_number', fn: tickets }, { id: 'code', label: 'Code', icon: 'code', fn: code },
+  { id: 'home', label: 'Home', icon: 'home', fn: home }, { id: 'items', label: 'Items', icon: 'checklist', fn: items }, { id: 'item', label: 'Item', icon: 'checklist', fn: item, hidden: true }, { id: 'code', label: 'Code', icon: 'code', fn: code },
   { id: 'inbox', label: 'Inbox', icon: 'inbox', fn: inbox }, { id: 'approvals', label: 'Approvals', icon: 'task_alt', fn: approvals },
   { id: 'connectors', label: 'Connect', icon: 'extension', fn: connectors }, { id: 'system', label: 'System', icon: 'monitor_heart', fn: system }, { id: 'settings', label: 'Settings', icon: 'settings', fn: settings },
 ];
+const NAVPAGES = PAGES.filter((p) => !p.hidden);   // pages with their own address but no menu entry (an item's detail page)
 const MOBILE = ['home', 'items', 'code', 'approvals'];
 const root = document.getElementById('root');
 let cleanup = null, badges = {}, navEls = [], curLabel = 'Home', lastHash = location.hash, hiddenAt = 0;
@@ -39,7 +40,7 @@ function showLogin() {
   const btn = h('md-filled-button', { onclick: go }, 'Sign in');
   pw.addEventListener('keydown', (e) => e.key === 'Enter' && go());
   clear(root).append(h('div', { class: 'login' }, h('div', { class: 'card' },
-    h('div', { class: 'logo' }, icon('bolt-fill')), h('div', {}, h('h1', { class: 'headline' }, 'Personal Assistant'), h('p', { class: 'muted' }, 'Sign in to manage your tickets, reminders and tasks.')), pw, err, btn)));
+    h('div', { class: 'logo' }, icon('bolt-fill')), h('div', {}, h('h1', { class: 'headline' }, 'Personal Assistant'), h('p', { class: 'muted' }, 'Sign in to manage your tickets and tasks.')), pw, err, btn)));
   setTimeout(() => pw.focus(), 50);
 }
 
@@ -62,7 +63,7 @@ function route(hard = true) {
   // Same page, different part (e.g. another Code session): the page swaps only what changed instead of rebuilding.
   if (hard && p.id === curId && page.soft) { lastHash = location.hash; Promise.resolve(page.soft()).then((ok) => { if (ok === false) route(false); }).catch(() => route(false)); return; }
   curId = p.id;
-  navEls.forEach((d) => d.toggleAttribute('aria-current', d.dataset.id === p.id)); navEls.forEach((d) => d.dataset.id === p.id ? d.setAttribute('aria-current', 'page') : d.removeAttribute('aria-current'));
+  const navId = p.id === 'item' ? 'items' : p.id; navEls.forEach((d) => d.toggleAttribute('aria-current', d.dataset.id === navId)); navEls.forEach((d) => d.dataset.id === navId ? d.setAttribute('aria-current', 'page') : d.removeAttribute('aria-current'));
   cleanup?.(); cleanup = null; refreshStatus(); page.newAction = null; page.guard = null; page.soft = null; curLabel = p.label === 'Connect' ? 'Connectors' : p.label; setTitle(); lastHash = location.hash;
   const view = document.getElementById('view'); clear(view).append(spinner('Loading', 'lg'));
   // The entrance animation is for arriving on a page only: once it has played, in-page redraws (ticking off a task, the 30s refresh) must not replay it.
@@ -74,7 +75,7 @@ function route(hard = true) {
 function searchDialog() {
   const go = (id) => () => { close(); nav(id); };
   const COMMANDS = [
-    ...PAGES.map((p) => ({ label: 'Go to ' + (p.label === 'Connect' ? 'Connectors' : p.label), icon: p.icon, run: go(p.id) })),
+    ...NAVPAGES.map((p) => ({ label: 'Go to ' + (p.label === 'Connect' ? 'Connectors' : p.label), icon: p.icon, run: go(p.id) })),
     { label: 'New item', icon: 'add', run: () => { close(); (page.newAction || (() => itemDialog(null, () => route())))(); } },
     { label: isDark() ? 'Switch to light mode' : 'Switch to dark mode', icon: isDark() ? 'light_mode' : 'dark_mode', run: () => { close(); prefs.set('mode', isDark() ? 'light' : 'dark'); } },
     { label: 'Keyboard shortcuts', icon: 'keyboard', run: () => { close(); setTimeout(showHelp, 250); } },
@@ -101,10 +102,10 @@ function searchDialog() {
 
 async function start() {
   navEls = [];
-  const rail = h('nav', { class: 'rail', 'aria-label': 'Main' }, h('div', { class: 'brand' }, icon('bolt-fill')), PAGES.map((p) => destination(p)), h('div', { class: 'spacer' }));
-  const more = h('md-menu', { anchor: 'moreBtn', positioning: 'popover' }, PAGES.filter((p) => !MOBILE.includes(p.id)).map((p) => h('md-menu-item', { onclick: () => nav(p.id) }, h('div', { slot: 'headline' }, p.label), h('span', { slot: 'start' }, icon(p.icon)))));
+  const rail = h('nav', { class: 'rail', 'aria-label': 'Main' }, h('div', { class: 'brand' }, icon('bolt-fill')), NAVPAGES.map((p) => destination(p)), h('div', { class: 'spacer' }));
+  const more = h('md-menu', { anchor: 'moreBtn', positioning: 'popover' }, NAVPAGES.filter((p) => !MOBILE.includes(p.id)).map((p) => h('md-menu-item', { onclick: () => nav(p.id) }, h('div', { slot: 'headline' }, p.label), h('span', { slot: 'start' }, icon(p.icon)))));
   const moreBtn = h('button', { class: 'dest', id: 'moreBtn', onclick: () => { more.open = !more.open; } }, h('span', { class: 'pill' }, icon('more_horiz')), h('span', {}, 'More'));
-  const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Main' }, PAGES.filter((p) => MOBILE.includes(p.id)).map((p) => destination(p)), moreBtn, more);
+  const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Main' }, NAVPAGES.filter((p) => MOBILE.includes(p.id)).map((p) => destination(p)), moreBtn, more);
   const top = h('div', { class: 'topbar' }, h('div', { class: 'grow' }), h('md-icon-button', { 'aria-label': 'Search', onclick: searchDialog }, icon('search')), 
     h('md-icon-button', { 'aria-label': 'Sign out', onclick: () => { clearToken(); showLogin(); } }, icon('logout')));
   clear(root).append(h('div', { id: 'app' }, rail, h('main', {}, top, h('div', { id: 'view', class: 'page' })), bottom));
