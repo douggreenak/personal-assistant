@@ -12,7 +12,7 @@ struct TranscriptView: View {
                         Button { Task { await model.loadOlder() } } label: { Label("Load earlier messages", systemImage: "arrow.up.circle") }
                             .buttonStyle(.glass).frame(maxWidth: .infinity)
                     }
-                    if !model.loadedFirst && model.error == nil { HStack { Spacer(); VStack(spacing: 6) { ProgressView("Loading…"); if model.attempts > 0 { Text("try \(model.attempts)\(model.diag.isEmpty ? "" : " · " + model.diag)").font(.caption2).foregroundStyle(.tertiary) } }; Spacer() }.padding(.top, 40) }
+                    if !model.loadedFirst { HStack { Spacer(); VStack(spacing: 6) { ProgressView("Loading…"); if model.attempts > 0 { Text("try \(model.attempts) · last \(model.lastMs) ms\(model.error.map { " · " + $0 } ?? "")").font(.caption2).foregroundStyle(.tertiary) } }; Spacer() }.padding(.top, 40) }
                     ForEach(model.msgs) { m in MessageRow(msg: m, results: model.results).id(m.id) }
                     if model.state == .working { WorkingRow(text: model.live?.screen?.working) }
                     Color.clear.frame(height: 1).id("bottom")

@@ -34,6 +34,7 @@ final class SessionModel {
     // MARK: polling
     var attempts = 0
     var diag = ""
+    var lastMs = 0
     private var loop: Task<Void, Never>?
     /// Owned by the model, not by a SwiftUI .task, so a view being rebuilt or a task cancelled by navigation can't leave the screen loading forever.
     func beginPolling() {
@@ -45,7 +46,7 @@ final class SessionModel {
                 await self.poll()
                 // Commands and usage wait until the transcript is on screen: the server's first usage scan of a big transcript can take seconds and would hold the transcript up.
                 if !extras && self.loadedFirst { extras = true; Task { await self.loadExtras() } }
-                let secs = self.state == .working ? 1.2 : 2.5
+                let secs = !self.loadedFirst ? 0.3 : (self.state == .working ? 1.2 : 2.5)   // until the first load lands, retry at once
                 try? await Task.sleep(for: .seconds(secs))
             }
         }
@@ -55,8 +56,10 @@ final class SessionModel {
     func poll() async {
         attempts += 1
         guard let api = app.api else { diag = "No server address or token."; error = diag; return }
+        let t0 = Date(); defer { lastMs = Int(Date().timeIntervalSince(t0) * 1000) }
         do {
-            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)], timeout: 12) : try await api.get(prefix + "/live", ["tail": "40"], timeout: 12)
+            // The first load gets a short timeout: a request that hangs on a stale connection is abandoned and retried on a fresh one.
+            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)], timeout: 12) : try await api.get(prefix + "/live", ["tail": "40"], timeout: 5)
             if !loadedFirst { loadedFirst = true; start = r.start ?? 0 }
             merge(r.msgs); next = r.next; live = r; if !r.title.isEmpty { title = r.title }
             error = nil; app.online = true
