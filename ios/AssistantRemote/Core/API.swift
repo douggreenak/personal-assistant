@@ -21,11 +21,19 @@ struct API: Sendable {
         return r
     }
 
+    /// Own session: a fresh pool of connections, so requests cancelled when you leave a screen can't leave a dead connection behind for the next one.
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.waitsForConnectivity = false; c.httpMaximumConnectionsPerHost = 6; c.timeoutIntervalForResource = 120
+        return URLSession(configuration: c)
+    }()
+
     private func run(_ r: URLRequest) async throws -> Data {
         let data: Data, resp: URLResponse
-        do { (data, resp) = try await URLSession.shared.data(for: r) }
+        do { (data, resp) = try await Self.session.data(for: r) }
         catch let e as URLError {
             switch e.code {
+            case .cancelled: throw CancellationError()
             case .notConnectedToInternet, .networkConnectionLost: throw APIError(message: "No connection to the server.")
             case .timedOut: throw APIError(message: "The server took too long to answer.")
             case .cannotConnectToHost, .cannotFindHost: throw APIError(message: "Can't reach the server. Is your VPN / Tailscale on?")

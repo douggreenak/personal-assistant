@@ -12,6 +12,7 @@ struct TranscriptView: View {
                         Button { Task { await model.loadOlder() } } label: { Label("Load earlier messages", systemImage: "arrow.up.circle") }
                             .buttonStyle(.glass).frame(maxWidth: .infinity)
                     }
+                    if !model.loadedFirst && model.error == nil { HStack { Spacer(); ProgressView("Loading…"); Spacer() }.padding(.top, 40) }
                     ForEach(model.msgs) { m in MessageRow(msg: m, results: model.results).id(m.id) }
                     if model.state == .working { WorkingRow(text: model.live?.screen?.working) }
                     Color.clear.frame(height: 1).id("bottom")

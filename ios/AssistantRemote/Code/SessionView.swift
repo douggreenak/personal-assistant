@@ -23,7 +23,7 @@ struct SessionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let e = model.error, !app.online { ErrorBanner(text: e) { Task { await model.poll() } }.padding(.vertical, 6) }
+            if let e = model.error { ErrorBanner(text: e) { Task { await model.poll() } }.padding(.vertical, 6) }
             TranscriptView(model: model)
             bottomStack
         }

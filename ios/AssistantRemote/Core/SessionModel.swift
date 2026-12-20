@@ -19,7 +19,7 @@ final class SessionModel {
     var loadedOlder = false
     private(set) var next = 0
     private(set) var start = 0
-    private var loadedFirst = false
+    private(set) var loadedFirst = false
     var hasOlder: Bool { start > 0 }
 
     init(kind: Kind, app: AppModel) { self.kind = kind; self.app = app }
@@ -35,10 +35,11 @@ final class SessionModel {
     func poll() async {
         guard let api = app.api else { return }
         do {
-            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)]) : try await api.get(prefix + "/live", ["tail": "40"])
+            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)], timeout: 12) : try await api.get(prefix + "/live", ["tail": "40"], timeout: 12)
             if !loadedFirst { loadedFirst = true; start = r.start ?? 0 }
             merge(r.msgs); next = r.next; live = r; if !r.title.isEmpty { title = r.title }
             error = nil; app.online = true
+        } catch is CancellationError { return
         } catch { self.error = error.localizedDescription; if (error as? APIError)?.status == 0 { app.online = false } }
     }
 
