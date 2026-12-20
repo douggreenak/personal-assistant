@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { seedWorkflows } from './workflows.ts';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -116,6 +117,23 @@ CREATE TABLE code_usage (session_id TEXT NOT NULL, day TEXT NOT NULL, model TEXT
   input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0, messages INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_id, day, model));
 CREATE INDEX code_usage_day ON code_usage(day);
+`, `
+-- One record for tasks and tickets: tasks are the light form, tickets add a workflow stage, progress, people, tags, custom fields, links and files.
+ALTER TABLE items ADD COLUMN number INTEGER;                       -- the human number (#12); NULL until assigned at startup
+ALTER TABLE items ADD COLUMN pipeline_id TEXT;                     -- the workflow (NULL = a plain task)
+ALTER TABLE items ADD COLUMN assignee TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN requester TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE items ADD COLUMN progress INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN fields TEXT NOT NULL DEFAULT '{}';    -- custom field values { fieldId: value }
+ALTER TABLE items ADD COLUMN closed_at TEXT;
+CREATE UNIQUE INDEX items_number ON items(number);
+CREATE TABLE pipelines (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, stages TEXT NOT NULL, fields TEXT NOT NULL DEFAULT '[]', is_default INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0);   -- workflows; the last stage means closed
+CREATE TABLE item_links (item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, other_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, kind TEXT NOT NULL, PRIMARY KEY (item_id, other_id, kind));
+CREATE INDEX item_links_other ON item_links(other_id);
+CREATE TABLE item_files (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, name TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT NOT NULL DEFAULT '', at TEXT NOT NULL);
+CREATE INDEX item_files_item ON item_files(item_id);
 `];
 
 export function openDb(path: string): Db {
@@ -128,6 +146,7 @@ export function openDb(path: string): Db {
     try { db.exec(MIGRATIONS[v]); db.exec(`PRAGMA user_version = ${v + 1}`); db.exec('COMMIT'); }
     catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  seedWorkflows(db);
   return db;
 }
 

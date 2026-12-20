@@ -3,10 +3,7 @@ import { openDb } from '../src/db.ts';
 import { ItemStore } from '../src/items.ts';
 import { FakeLlm } from '../src/llm.ts';
 import { MemoryNotifier } from '../src/notify.ts';
-import { LocalTicketing } from '../src/tickets/local.ts';
-import { openDb as openTicketsDb } from '../src/tickets/db.ts';
 import { CanopyClient } from '../src/backends/canopy.ts';
-import { DEFAULT_STAGES } from '../src/stages.ts';
 import type { Ctx } from '../src/ctx.ts';
 
 type Responder = unknown[] | ((req: { system: string; prompt: string }) => unknown);
@@ -31,11 +28,9 @@ export function makeCtx(responder: Responder = [], opts: { now?: Date; env?: Rec
   const llm = new FakeLlm(responder as never);
   const notify = new MemoryNotifier();
   const cfg = loadConfig({ TZ_NAME: 'America/Anchorage', QUIET_HOURS: '22-7', ...opts.env } as NodeJS.ProcessEnv);
-  const ticketing = new LocalTicketing(openTicketsDb(':memory:'));
-  Object.defineProperty(fakes, 'tickets', { get: () => ticketing.service.listTickets({ status: 'all' }).sort((a, b) => a.id - b.id) });   // the real tracker, seen as a plain list
+  Object.defineProperty(fakes, 'tickets', { get: () => ctx.items.list({ kind: 'ticket', state: 'all' }).sort((a, b) => a.number - b.number).map((i) => ({ id: i.number, title: i.title, stageId: i.stageId, priority: i.priority })) });   // tickets, seen as a plain list
   const ctx: Ctx = {
     cfg, db, llm, items: new ItemStore(db), notify, now: () => opts.now ?? new Date(),
-    ticketing,
     canopy: new CanopyClient('http://canopy.test', 'r', 'w', canopyFetch),
   };
   return { ctx, llm, notify, fakes };

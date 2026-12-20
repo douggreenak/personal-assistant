@@ -1,5 +1,5 @@
 import type { Item } from './items.ts';
-import type { Stage } from './backends/ticketing.ts';
+import type { Stage } from './workflows.ts';
 
 export const EXTRACT_SYSTEM = `You are the task-extraction engine of a personal assistant for one person (the "owner").
 You receive ONE message (a voice note transcript, text, email, or chat message) plus the owner's currently open items.

@@ -12,7 +12,7 @@ import { parseSnooze, shortId, snooze } from './nag.ts';
 import { describeNow } from './time.ts';
 import { exchangeText } from './router.ts';
 import { liveContext, processNextReport, storeMessage, untrustedMessages, type ProcessReport } from './pipeline.ts';
-import { DEFAULT_STAGES } from './stages.ts';
+import { defaultWorkflow, findWorkflow } from './workflows.ts';
 import { search } from './qa.ts';
 import * as Code from './code/manager.ts';
 import { searchContacts, contactsStatus } from './google/contacts.ts';
@@ -44,8 +44,8 @@ export interface Tool {
 
 const str = (v: unknown, max = 500): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
 const flat = (s: string, n: number): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const itemLine = (i: { id: string; kind: string; title: string; stageLabel: string | null; dueAt: string | null; state: string; priority: string }): string =>
-  `[${shortId(i.id)}] ${i.kind}${i.state !== 'open' ? ` (${i.state})` : ''}: ${i.title}${i.stageLabel ? ` (${i.stageLabel})` : ''}${i.dueAt ? ` due ${i.dueAt.slice(0, 16).replace('T', ' ')}Z` : ''}${i.priority !== 'normal' ? ` priority ${i.priority}` : ''}`;
+const itemLine = (i: { id: string; number?: number; kind: string; title: string; stageLabel: string | null; dueAt: string | null; state: string; priority: string; progress?: number; assignee?: string }): string =>
+  `[${shortId(i.id)}]${i.number ? ` #${i.number}` : ''} ${i.kind}${i.state !== 'open' ? ` (${i.state})` : ''}: ${i.title}${i.stageLabel ? ` (${i.stageLabel})` : ''}${i.dueAt ? ` due ${i.dueAt.slice(0, 16).replace('T', ' ')}Z` : ''}${i.priority !== 'normal' ? ` priority ${i.priority}` : ''}${i.progress ? ` ${i.progress}% done` : ''}${i.assignee ? ` assigned to ${i.assignee}` : ''}`;
 
 export function summarize(r: ProcessReport): string {
   const lines: string[] = [];
@@ -100,7 +100,7 @@ export const TOOLS: Tool[] = [
     description: 'Everything about one item: details, due date, stage and its history of changes.',
     run(s, a) {
       const it = s.ctx.items.find(str(a.id, 60)); if (!it) return 'No item with that id.';
-      return `${itemLine(it)}\nDetail: ${it.detail || '(none)'}\nCreated ${it.createdAt}; backend ${it.backend}\nHistory:\n${s.ctx.items.events(it.id).slice(-12).map((e) => `- ${e.at.slice(0, 16)} ${e.actor} ${e.type}`).join('\n')}`;
+      return `${itemLine(it)}\nDetail: ${it.detail || '(none)'}\nCreated ${it.createdAt}; ${it.backend === 'canopy' ? 'synced with Canopy' : 'kept here'}${it.tags.length ? `; tags ${it.tags.join(', ')}` : ''}\nHistory:\n${s.ctx.items.events(it.id).slice(-12).map((e) => `- ${e.at.slice(0, 16)} ${e.actor} ${e.type}`).join('\n')}`;
     },
   },
   {
@@ -121,17 +121,21 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    name: 'change_item', params: 'id; change: complete | drop | stage | update; stage?: stage name (tickets); title?; detail?; due?: date/time; priority?: low|normal|high|urgent',
-    description: 'Change one existing item directly: mark done, drop it, move a ticket to another stage, or edit its title/details/due date. Dropping always asks the owner first.',
+    name: 'change_item', params: 'id; change: complete | drop | stage | update; stage?: stage name; title?; detail?; due?: date/time; priority?: low|normal|high|urgent; progress?: 0-100 (percent done); assignee?; tags?: comma-separated',
+    description: 'Change one existing item directly: mark done, drop it, move it to another stage (a task given a stage, or partly done, becomes a ticket), or edit its title/details/due date/progress/assignee/tags. Dropping always asks the owner first.',
     async run(s, a) {
       const it = s.ctx.items.find(str(a.id, 60)); if (!it) return 'No item with that id. Use list_items to find it.';
       if (it.state !== 'open') return `That item is already ${it.state}.`;
       const op = str(a.change, 20) as Action['op']; const base = { itemId: it.id, confidence: 1, flags: [], why: 'the owner asked' };
       if (op === 'complete' || op === 'drop') return change(s.ctx, { op, ...base });
       if (op === 'stage') {
-        const stages = s.ctx.ticketing ? (await s.ctx.ticketing.defaultPipeline().catch(() => null))?.stages ?? DEFAULT_STAGES : DEFAULT_STAGES;
+        const stages = (findWorkflow(s.ctx.db, it.pipelineId) ?? defaultWorkflow(s.ctx.db)).stages;
         const want = str(a.stage, 60).toLowerCase(); const st = stages.find((x) => x.id.toLowerCase() === want || x.label.toLowerCase() === want) ?? stages.find((x) => x.label.toLowerCase().includes(want) && want);
         return st ? change(s.ctx, { op, stageId: st.id, ...base }) : `Unknown stage. Stages: ${stages.map((x) => x.label).join(', ')}.`;
+      }
+      if (op === 'update' && (a.progress !== undefined || a.assignee !== undefined || a.tags !== undefined)) {
+        const extra: Record<string, unknown> = {}; if (a.progress !== undefined) extra.progress = Number(a.progress); if (a.assignee !== undefined) extra.assignee = str(a.assignee, 100); if (a.tags !== undefined) extra.tags = str(a.tags, 300).split(',').map((t) => t.trim()).filter(Boolean);
+        try { const up = s.ctx.items.update(it.id, { ...extra, ...(str(a.title, 200) && { title: str(a.title, 200) }), ...(str(a.detail, 2000) && { detail: str(a.detail, 2000) }), ...(str(a.priority, 10) && { priority: str(a.priority, 10) }) }, 'assistant'); return `Updated: #${up.number} ${up.title}${up.progress ? ` (${up.progress}% done)` : ''}${up.kind === 'ticket' ? ' — now a ticket' : ''}`; } catch (e) { return (e as Error).message; }
       }
       if (op === 'update') return change(s.ctx, { op, title: str(a.title, 200) || undefined, detail: str(a.detail, 2000) || undefined, dueAt: str(a.due, 40) || undefined, priority: (['low', 'normal', 'high', 'urgent'] as const).find((p) => p === str(a.priority)), ...base });
       return 'change must be complete, drop, stage or update.';

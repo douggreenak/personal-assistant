@@ -15,7 +15,7 @@ function formatItems(items: Item[], tz: string): string {
   for (const i of items) groups[i.kind].push(i);
   const fmt = (i: Item) => {
     const due = i.dueAt ? ` — due ${new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(i.dueAt))}` : '';
-    return `• [${shortId(i.id)}] ${i.title}${i.stageLabel ? ` (${i.stageLabel})` : ''}${due}`;
+    return `• [${shortId(i.id)}]${i.number ? ` #${i.number}` : ''} ${i.title}${i.stageLabel ? ` (${i.stageLabel})` : ''}${due}`;
   };
   return (['ticket', 'reminder', 'task'] as const).filter((k) => groups[k].length)
     .map((k) => `*${{ ticket: 'Tickets', reminder: 'Reminders', task: 'Tasks' }[k]}*\n${groups[k].map(fmt).join('\n')}`).join('\n\n');

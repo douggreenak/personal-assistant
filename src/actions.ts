@@ -1,6 +1,7 @@
 import type { Ctx } from './ctx.ts';
 import type { Item, Kind } from './items.ts';
 import { toUtcIso } from './time.ts';
+import { defaultWorkflow, promoteWorkflow, findWorkflow } from './workflows.ts';
 
 export type Flag = 'money' | 'others_deadline' | 'outbound' | 'uncertain';
 export const FLAGS: Flag[] = ['money', 'others_deadline', 'outbound', 'uncertain'];
@@ -82,7 +83,7 @@ export interface ApplyResult { summary: string; item?: Item }
 
 /** Applies an approved/allowed action: calls the backend first, then mirrors into the local store. */
 export async function applyAction(ctx: Ctx, a: Action, sourceMessageId: number | null, actor = 'assistant'): Promise<ApplyResult> {
-  const { items, ticketing, canopy, cfg } = ctx;
+  const { items, canopy, cfg } = ctx;
   const due = toUtcIso(a.dueAt, cfg.tz);
 
   if (a.op === 'create') {
@@ -97,15 +98,13 @@ export async function applyAction(ctx: Ctx, a: Action, sourceMessageId: number |
       }
       base.detail = `${base.detail}\n(No Canopy class matched "${a.classHint}")`.trim();
     }
-    if (a.kind === 'ticket' && ticketing) {
-      const p = await ticketing.defaultPipeline();
-      const ref = `msg-${sourceMessageId ?? 'x'}-${(a.title ?? '').toLowerCase().replace(/\W+/g, '-').slice(0, 40)}`;
-      const t = await ticketing.create({ title: a.title!, description: a.detail, priority: a.priority, dueAt: due, externalRef: ref });
-      const stage = p.stages.find((s) => s.id === t.stageId);
-      const { item } = items.create({ ...base, kind: 'ticket', backend: 'ticketing', backendRef: String(t.id), stageId: t.stageId, stageLabel: stage?.label ?? t.stageLabel, externalKey: `ticketing:${t.id}` }, actor);
-      return { summary: `Ticket #${t.id}: ${a.title}`, item };
+    if (a.kind === 'ticket') {
+      // A retried message must never make a second ticket: the key is the message id + title.
+      const ref = sourceMessageId ? `ticket:msg-${sourceMessageId}-${(a.title ?? '').toLowerCase().replace(/\W+/g, '-').slice(0, 40)}` : null;
+      const { item, created } = items.create({ ...base, kind: 'ticket', externalKey: ref }, actor);
+      return { summary: `Ticket #${item.number}: ${a.title}${created ? '' : ' (already filed)'}`, item };
     }
-    const { item } = items.create({ ...base, kind: a.kind === 'ticket' ? 'task' : a.kind! }, actor);
+    const { item } = items.create({ ...base, kind: a.kind! }, actor);
     return { summary: `Task: ${a.title}${due ? ` (due ${due.slice(0, 16).replace('T', ' ')}Z)` : ''}`, item };
   }
 
@@ -125,33 +124,26 @@ export async function applyAction(ctx: Ctx, a: Action, sourceMessageId: number |
     if (a.detail) f.detail = a.detail;
     if (a.priority) f.priority = a.priority;
     if (due) f.dueAt = due;
-    if (item.backend === 'ticketing' && ticketing) await ticketing.patch(item.backendRef!, { ...(a.title && { title: a.title }), ...(a.detail && { description: a.detail }), ...(a.priority && { priority: a.priority }), ...(due && { dueAt: due }) });
     if (item.backend === 'canopy' && canopy) await canopy.patchTask(item.backendRef!, { ...(a.title && { title: a.title }), ...(a.detail && { description: a.detail }), ...(due && { dueDate: localDate(a.dueAt!, due, cfg.tz) }) });
     const up = items.patch(item.id, { ...f,  } as never, actor, { type: 'updated', data: { ...f, why: a.why } });
     return { summary: `Updated: ${up.title}`, item: up };
   }
 
   if (a.op === 'stage') {
-    if (item.backend !== 'ticketing' || !ticketing) return { summary: `Skipped: "${item.title}" is not a ticket` };
-    const p = await ticketing.defaultPipeline();
-    const stage = p.stages.find((s) => s.id === a.stageId);
-    if (!stage) return { summary: `Skipped: unknown stage "${a.stageId}"` };
-    await ticketing.setStage(item.backendRef!, stage.id);
-    const last = p.stages[p.stages.length - 1].id === stage.id;
-    const up = items.patch(item.id, { stageId: stage.id, stageLabel: stage.label, ...(last ? { state: 'done' as const, nextNagAt: null } : {}) }, actor, { type: 'stage', data: { to: stage.id, why: a.why } });
-    return { summary: `Ticket "${up.title}" → ${stage.label}`, item: up };
+    // The model sees the default workflow's stages; an item already in a workflow uses its own. A plain task given a stage becomes a ticket.
+    const wf = findWorkflow(ctx.db, item.pipelineId) ?? [defaultWorkflow(ctx.db), promoteWorkflow(ctx.db)].find((w) => w.stages.some((s) => s.id === a.stageId));
+    const stage = wf?.stages.find((s) => s.id === a.stageId);
+    if (!wf || !stage) return { summary: `Skipped: unknown stage "${a.stageId}"` };
+    const up = items.setStage(item.id, stage.id, actor, { pipelineId: wf.id, why: a.why });
+    return { summary: `${up.kind === 'ticket' ? 'Ticket' : 'Item'} "${up.title}" → ${stage.label}`, item: up };
   }
 
   if (a.op === 'complete' || a.op === 'drop') {
     const done = a.op === 'complete';
-    if (item.backend === 'ticketing' && ticketing) {
-      const p = await ticketing.defaultPipeline();
-      await ticketing.setStage(item.backendRef!, p.stages[p.stages.length - 1].id);
-    }
     if (item.backend === 'canopy' && canopy) {
       await canopy.patchTask(item.backendRef!, { completed: true }); // Canopy tasks have no "dropped"; closing is the closest equivalent
     }
-    const up = items.patch(item.id, { state: done ? 'done' : 'dropped', nextNagAt: null }, actor, { type: done ? 'completed' : 'dropped', data: { why: a.why } });
+    const up = items.finish(item.id, done ? 'done' : 'dropped', actor, a.why);
     return { summary: `${done ? 'Done' : 'Dropped'}: ${up.title}`, item: up };
   }
   return { summary: 'Nothing to do' };

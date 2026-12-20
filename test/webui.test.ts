@@ -144,11 +144,11 @@ test('items: create / edit / stage / complete / drop through the management API,
     assert.equal((await s.call('POST', '/items', { kind: 'bogus', title: 'x' })).status, 400);
     assert.equal((await s.call('POST', '/items', { kind: 'task', title: '   ' })).status, 400);
     const t = await s.call('POST', '/items', { kind: 'task', title: 'File taxes', detail: 'by the deadline', dueAt: '2026-12-01T09:00', priority: 'high' });
-    assert.equal(t.status, 200); assert.equal(t.json.item.title, 'File taxes'); assert.equal(t.json.item.priority, 'high');
+    assert.equal(t.status, 201); assert.equal(t.json.item.title, 'File taxes'); assert.equal(t.json.item.priority, 'high');
     assert.equal(t.json.item.dueAt, '2026-12-01T18:00:00.000Z');                      // 09:00 Anchorage (AKST, UTC-9)
     const r = await s.call('POST', '/items', { kind: 'reminder', title: 'Stretch' }); assert.equal(r.json.item.kind, 'task'); assert.equal(r.json.item.nextNagAt, null);   // there are no reminders any more
     const k = await s.call('POST', '/items', { kind: 'ticket', title: 'Encoder dropping frames' });
-    assert.equal(k.json.item.kind, 'ticket'); assert.equal(k.json.item.backend, 'ticketing'); assert.equal(k.json.item.stageId, 'reported');
+    assert.equal(k.json.item.kind, 'ticket'); assert.equal(k.json.item.pipelineId, 'it'); assert.equal(k.json.item.stageId, 'reported'); assert.equal(k.json.item.number > 0, true);
     assert.equal(s.fakes.tickets.length, 1);
 
     const id = t.json.item.id;
@@ -158,15 +158,15 @@ test('items: create / edit / stage / complete / drop through the management API,
 
     const st = await s.call('POST', `/items/${k.json.item.id}/stage`, { stageId: 'diagnosing' });
     assert.equal(st.json.item.stageLabel, 'Diagnosing'); assert.equal(s.fakes.tickets[0].stageId, 'diagnosing');
-    const bad = await s.call('POST', `/items/${k.json.item.id}/stage`, { stageId: 'nonsense' }); assert.match(bad.json.summary, /unknown stage/);
-    const notTicket = await s.call('POST', `/items/${id}/stage`, { stageId: 'closed' }); assert.match(notTicket.json.summary, /not a ticket/);
+    const bad = await s.call('POST', `/items/${k.json.item.id}/stage`, { stageId: 'nonsense' }); assert.equal(bad.status, 400);
+    const promoted = await s.call('POST', `/items/${id}/stage`, { stageId: 'in_progress' }); assert.equal(promoted.json.item.kind, 'ticket'); assert.equal(promoted.json.item.pipelineId, 'work');   // a task given a stage becomes a ticket
 
     const done = await s.call('POST', `/items/${id}/complete`); assert.equal(done.json.item.state, 'done');
     const again = await s.call('POST', `/items/${id}/complete`); assert.match(again.json.summary, /no longer open/);
     const drop = await s.call('POST', `/items/${r.json.item.id}/drop`); assert.equal(drop.json.item.state, 'dropped');
     assert.equal((await s.call('POST', '/items/ffffffff/complete')).status, 404);
 
-    const hist = await s.call('GET', '/items/' + id); assert.deepEqual(hist.json.events.map((x: any) => x.type), ['created', 'updated', 'completed']);
+    const hist = await s.call('GET', '/items/' + id); assert.deepEqual(hist.json.events.map((x: any) => x.type), ['created', 'updated', 'stage', 'completed']);
     assert.ok(hist.json.events.every((x: any) => x.actor === 'owner'));
     assert.equal((await s.call('GET', '/items?state=done')).json.items.length, 1);
     assert.equal((await s.call('GET', '/items?state=all&limit=2')).json.items.length, 2);
@@ -333,20 +333,37 @@ test('home-screen app: manifest, icons, service worker and the iOS meta tags are
   } finally { s.close(); }
 });
 
-test('tickets tab: create, move through stages, comment, delete', async () => {
+test('tickets are items: create, stage, comment, tags, fields, links, files, delete (no separate tracker)', async () => {
   const s = await boot();
   try {
-    const made = await s.call('POST', '/tickets', { title: 'Encoder dropping frames', priority: 'high' }); assert.equal(made.status, 201);
-    const id = made.json.ticket.id; assert.equal(made.json.ticket.stageId, 'reported');
-    assert.equal((await s.call('GET', '/tickets/pipelines')).json.pipelines[0].stages.length, 6);
-    assert.equal((await s.call('POST', `/tickets/${id}/stage`, { stageId: 'diagnosing' })).json.ticket.stageLabel, 'Diagnosing');
-    assert.equal((await s.call('POST', `/tickets/${id}/comments`, { body: 'Swapped the cable' })).status, 201);
-    const one = (await s.call('GET', '/tickets/' + id)).json; assert.deepEqual(one.events.map((e: { type: string }) => e.type), ['created', 'stage_changed', 'comment']);
-    assert.equal((await s.call('GET', '/tickets?status=open')).json.tickets.length, 1);
-    assert.equal((await s.call('POST', `/tickets/${id}/stage`, { stageId: 'closed' })).json.ticket.open, false);
-    assert.equal((await s.call('GET', '/tickets?status=open')).json.tickets.length, 0);
-    assert.equal((await s.call('POST', `/tickets/${id}/stage`, { stageId: 'nope' })).status, 400);
-    assert.equal((await s.call('DELETE', '/tickets/' + id)).status, 200); assert.equal((await s.call('GET', '/tickets/' + id)).status, 404);
+    const made = await s.call('POST', '/items', { kind: 'ticket', title: 'Encoder dropping frames', priority: 'high', tags: ['av', 'urgent'], assignee: 'Sam' }); assert.equal(made.status, 201);
+    const id = made.json.item.id; const num = made.json.item.number; assert.equal(made.json.item.stageId, 'reported'); assert.deepEqual(made.json.item.tags, ['av', 'urgent']);
+    assert.equal((await s.call('GET', '/pipelines')).json.pipelines[0].stages.length, 6);
+    assert.equal((await s.call('POST', `/items/${id}/stage`, { stageId: 'diagnosing' })).json.item.stageLabel, 'Diagnosing');
+    assert.equal((await s.call('POST', `/items/${id}/comments`, { body: 'Swapped the cable' })).status, 201);
+    const one = (await s.call('GET', '/items/' + num)).json;   // by number as well as by id
+    assert.deepEqual(one.events.map((e: { type: string }) => e.type), ['created', 'updated', 'stage', 'comment']);
+    assert.equal(one.workflow.id, 'it');
+    assert.equal((await s.call('GET', '/items?state=open&tag=av')).json.items.length, 1); assert.equal((await s.call('GET', '/items?state=open&tag=nope')).json.items.length, 0);
+    assert.equal((await s.call('GET', '/items?q=encoder')).json.items.length, 1); assert.equal((await s.call('GET', '/items?assignee=Sam')).json.items.length, 1);
+    // custom fields live on the workflow and are checked
+    const wf = await s.call('PATCH', '/pipelines/it', { fields: [{ label: 'Room', type: 'text' }, { label: 'Severity', type: 'select', options: ['minor', 'major'] }] }); assert.equal(wf.status, 200); assert.deepEqual(wf.json.pipeline.fields.map((f: { id: string }) => f.id), ['room', 'severity']);
+    assert.equal((await s.call('PATCH', '/items/' + id, { fields: { room: 'Sanctuary', severity: 'major' } })).json.item.fields.severity, 'major');
+    assert.equal((await s.call('PATCH', '/items/' + id, { fields: { severity: 'catastrophic' } })).status, 400);
+    // links
+    const other = (await s.call('POST', '/items', { kind: 'task', title: 'Order SDI card' })).json.item;
+    assert.equal((await s.call('POST', `/items/${id}/links`, { otherId: other.id, kind: 'blocks' })).json.links.length, 1);
+    const back = (await s.call('GET', '/items/' + other.id)).json.links[0]; assert.equal(back.direction, 'in'); assert.equal(back.kind, 'blocks');
+    assert.equal((await s.call('POST', `/items/${id}/links`, { otherId: id, kind: 'related' })).status, 400);
+    // files
+    const up = await fetch(s.base + `/items/${id}/files?name=${encodeURIComponent('photo.png')}`, { method: 'POST', headers: { ...H, 'content-type': 'image/png' }, body: new Uint8Array([137, 80, 78, 71]) });
+    assert.equal(up.status, 201); const files = (await up.json()).files; assert.equal(files.length, 1);
+    const dl = await fetch(s.base + `/items/${id}/files/${files[0].id}`, { headers: H }); assert.equal(dl.status, 200); assert.equal((await dl.arrayBuffer()).byteLength, 4); assert.equal(dl.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal((await s.call('DELETE', `/items/${id}/files/${files[0].id}`)).json.files.length, 0);
+    assert.equal((await s.call('POST', `/items/${id}/stage`, { stageId: 'closed' })).json.item.state, 'done');
+    assert.equal((await s.call('GET', '/items?state=open&kind=ticket')).json.items.length, 0);
+    assert.equal((await s.call('POST', `/items/${id}/stage`, { stageId: 'nope' })).status, 400);
+    assert.equal((await s.call('DELETE', '/items/' + id)).status, 200); assert.equal((await s.call('GET', '/items/' + id)).status, 404);
   } finally { s.close(); }
 });
 

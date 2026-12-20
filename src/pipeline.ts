@@ -11,7 +11,7 @@ import { planAndFetch } from './lookups.ts';
 import { EXTRACT_SYSTEM, buildExtractPrompt } from './prompts.ts';
 import { describeNow } from './time.ts';
 import { createApproval } from './approvals.ts';
-import { DEFAULT_STAGES } from './stages.ts';
+import { defaultWorkflow } from './workflows.ts';
 import type { Item } from './items.ts';
 import { backgroundBudget, noteBudgetHit, recordFiltered } from './llmusage.ts';
 import { skipReason, trimMail } from './prefilter.ts';
@@ -63,7 +63,7 @@ export async function processMessage(ctx: Ctx, msg: MessageRow): Promise<Process
   const body = fromOwner ? msg.body : trimMail(msg.body);               // other people's mail: only the new text, not the quoted chain and signature
   const found = ctx.items.candidates(`${msg.subject} ${body}`, 12);
   const candidates = [...convo.linked, ...found.filter((c) => !convo.linked.some((l) => l.id === c.id))].slice(0, 15);   // bounded: a growing list of items must not grow every prompt   // items already tied to this conversation come first
-  const stages = ctx.ticketing ? (await ctx.ticketing.defaultPipeline().catch(() => null))?.stages ?? DEFAULT_STAGES : DEFAULT_STAGES;
+  const stages = defaultWorkflow(ctx.db).stages;
   let writes: ReturnType<typeof connectorActionMap> = fromOwner ? connectorActionMap(ctx) : new Map();   // only the owner's own words can ask for a write
   // ...except where the owner switched a connector to "act on messages from others": then a plan someone sends ("lunch at Food Factory at noon")
   // may PROPOSE a change there. It reads the service first, and the proposal can never run without the owner's OK (decide() asks for every write that did not come from the owner).

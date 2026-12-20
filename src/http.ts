@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync, rmSync } from 'node:fs';
+import { join, extname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
@@ -32,7 +32,10 @@ import { GUIDES, applySetup } from './setup.ts';
 import { getLogs } from './logs.ts';
 import { latestMacRelease, openMacDownload, publicRelease, macHeartbeat, listMacClients, requestMacUpdate, forgetMacClient } from './macapp.ts';
 
-import { HttpError } from './tickets/errors.ts';
+import { HttpError } from './errors.ts';
+import { kvSet } from './db.ts';
+import { WorkflowError, defaultWorkflow, listWorkflows, createWorkflow, updateWorkflow, deleteWorkflow, setDefaultWorkflow, promoteWorkflow, getWorkflow, PROMOTE_KEY } from './workflows.ts';
+const FILE_LIMIT = 25 * 1024 * 1024;
 const BACKUP_LIMIT = 400 * 1024 * 1024, IMAGE_BODY_LIMIT = 30 * 1024 * 1024, JSON_LIMIT = 1024 * 1024, AUDIO_LIMIT = 60 * 1024 * 1024;
 
 async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
@@ -180,25 +183,17 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
     if (path === '/activity' && method === 'GET') return send(res, 200, { events: activity(ctx, Number(url.searchParams.get('limit') ?? 60)) });
     if (path === '/logs' && method === 'GET') return send(res, 200, { lines: getLogs(Number(url.searchParams.get('limit') ?? 200)) });
     if (path === '/search' && method === 'GET') return send(res, 200, { hits: search(ctx, url.searchParams.get('q') ?? '', 25) });
-    if (path === '/stages' && method === 'GET') {
-      if (!ctx.ticketing) return send(res, 200, { stages: [] });
-      try { return send(res, 200, { stages: (await ctx.ticketing.defaultPipeline()).stages }); } catch { return send(res, 200, { stages: [] }); }
+    if (path === '/stages' && method === 'GET') return send(res, 200, { stages: defaultWorkflow(ctx.db).stages });
+    // ---- workflows (stages + custom fields), edited from the apps ----
+    if ((path === '/pipelines' || path === '/workflows') && method === 'GET') return send(res, 200, { pipelines: listWorkflows(ctx.db), promote: promoteWorkflow(ctx.db).id });
+    if ((path === '/pipelines' || path === '/workflows') && method === 'POST') return send(res, 201, { pipeline: createWorkflow(ctx.db, await readJson(req)) });
+    if (path === '/pipelines/promote' && method === 'PUT') { const b = await readJson(req); getWorkflow(ctx.db, String(b.id ?? '')); kvSet(ctx.db, PROMOTE_KEY, String(b.id)); return send(res, 200, { promote: String(b.id) }); }
+    if ((m = /^\/(?:pipelines|workflows)\/([\w-]+)$/.exec(path))) {
+      if (method === 'GET') return send(res, 200, { pipeline: getWorkflow(ctx.db, m[1]) });
+      if (method === 'PATCH') return send(res, 200, { pipeline: updateWorkflow(ctx.db, m[1], await readJson(req)) });
+      if (method === 'DELETE') { deleteWorkflow(ctx.db, m[1]); return send(res, 200, { ok: true }); }
     }
-    // ---- the built-in ticket tracker (the Tickets tab) ----
-    if (path === '/tickets/pipelines' && method === 'GET') return send(res, 200, { pipelines: ctx.ticketing!.service.listPipelines() });
-    if (path === '/tickets' && method === 'GET') {
-      const q = url.searchParams; const g = (k: string) => q.get(k) ?? undefined;
-      return send(res, 200, { tickets: ctx.ticketing!.service.listTickets({ status: g('status'), q: g('q'), stage: g('stage'), priority: g('priority'), pipeline: g('pipeline'), limit: q.has('limit') ? Number(q.get('limit')) : undefined }) });
-    }
-    if (path === '/tickets' && method === 'POST') { const r = ctx.ticketing!.service.createTicket({ ...(await readJson(req)), source: 'ui' }, 'ui'); return send(res, r.created ? 201 : 200, r); }
-    if ((m = /^\/tickets\/(\d+)$/.exec(path))) {
-      const sv = ctx.ticketing!.service; const id = Number(m[1]);
-      if (method === 'GET') return send(res, 200, { ticket: sv.getTicket(id), events: sv.listEvents(id) });
-      if (method === 'PATCH') return send(res, 200, { ticket: sv.updateTicket(id, await readJson(req), 'ui') });
-      if (method === 'DELETE') { sv.deleteTicket(id); return send(res, 200, { ok: true }); }
-    }
-    if ((m = /^\/tickets\/(\d+)\/stage$/.exec(path)) && method === 'POST') { const b = await readJson(req); if (typeof b.stageId !== 'string') throw new HttpError(400, 'stageId is required.'); return send(res, 200, { ticket: ctx.ticketing!.service.setStage(Number(m[1]), b.stageId, 'ui') }); }
-    if ((m = /^\/tickets\/(\d+)\/comments$/.exec(path)) && method === 'POST') return send(res, 201, { event: ctx.ticketing!.service.addComment(Number(m[1]), (await readJson(req)).body, 'ui') });
+    if ((m = /^\/(?:pipelines|workflows)\/([\w-]+)\/default$/.exec(path)) && method === 'POST') { setDefaultWorkflow(ctx.db, m[1]); return send(res, 200, { ok: true }); }
     if (path === '/messages' && method === 'GET') return send(res, 200, { messages: listMessages(ctx, { filter: url.searchParams.get('filter') ?? 'all', q: url.searchParams.get('q') ?? undefined, limit: Number(url.searchParams.get('limit') ?? 100) }) });
     if ((m = /^\/messages\/(\d+)\/(retry|skip)$/.exec(path)) && method === 'POST') {
       const ok = m[2] === 'retry' ? retryMessage(ctx, Number(m[1])) : skipMessage(ctx, Number(m[1]));
@@ -206,26 +201,56 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
     }
     if (path === '/items' && method === 'POST') {
       const b = await readJson(req);
-      if (!['ticket', 'reminder', 'task'].includes(String(b.kind))) throw new HttpError(400, 'kind must be ticket, reminder or task.');
+      const kind = String(b.kind ?? (b.pipelineId || b.stageId ? 'ticket' : 'task'));
+      if (!['ticket', 'reminder', 'task'].includes(kind)) throw new HttpError(400, 'kind must be ticket or task.');
       if (!String(b.title ?? '').trim()) throw new HttpError(400, 'title is required.');
-      const a: Action = { op: 'create', kind: b.kind as Action['kind'], title: String(b.title).trim().slice(0, 300), detail: String(b.detail ?? '').slice(0, 5000), dueAt: b.dueAt ? String(b.dueAt) : undefined,
-        priority: (['low', 'normal', 'high', 'urgent'].includes(String(b.priority)) ? b.priority : 'normal') as Action['priority'], classHint: b.classHint ? String(b.classHint) : undefined, confidence: 1, flags: [], why: 'created in web UI' };
-      const r = await applyAction(ctx, a, null, 'owner'); return send(res, 200, { summary: r.summary, item: r.item });
+      const a: Action = { op: 'create', kind: kind as Action['kind'], title: String(b.title).trim().slice(0, 300), detail: String(b.detail ?? '').slice(0, 5000), dueAt: b.dueAt ? String(b.dueAt) : undefined,
+        priority: (['low', 'normal', 'high', 'urgent'].includes(String(b.priority)) ? b.priority : 'normal') as Action['priority'], classHint: b.classHint ? String(b.classHint) : undefined, confidence: 1, flags: [], why: 'created in the app' };
+      const r = await applyAction(ctx, a, null, 'owner');
+      const extra: Record<string, unknown> = {}; for (const k of ['pipelineId', 'stageId', 'assignee', 'requester', 'category', 'tags', 'fields', 'progress']) if (b[k] !== undefined) extra[k] = b[k];
+      const item = r.item && Object.keys(extra).length ? ctx.items.update(r.item.id, extra, 'owner') : r.item;
+      return send(res, 201, { summary: r.summary, item });
     }
-    if ((m = /^\/items\/([0-9a-f-]+)$/.exec(path)) && method === 'PATCH') {
+    if (path === '/items/facets' && method === 'GET') return send(res, 200, ctx.items.facets());
+    if ((m = /^\/items\/([\w-]+)$/.exec(path)) && method === 'PATCH') {
       const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.');
-      const b = await readJson(req);
-      const a: Action = { op: 'update', itemId: it.id, confidence: 1, flags: [], why: 'edited in web UI',
-        ...(typeof b.title === 'string' && b.title.trim() && { title: b.title.trim().slice(0, 300) }), ...(typeof b.detail === 'string' && { detail: b.detail.slice(0, 5000) }),
-        ...(typeof b.dueAt === 'string' && b.dueAt && { dueAt: b.dueAt }), ...(['low', 'normal', 'high', 'urgent'].includes(String(b.priority)) && { priority: b.priority as Action['priority'] }) };
-      const r = await applyAction(ctx, a, null, 'owner'); return send(res, 200, { summary: r.summary, item: r.item });
+      const b = await readJson(req); const up = ctx.items.update(it.id, b, 'owner');
+      if (it.backend === 'canopy' && ctx.canopy && (b.title !== undefined || b.detail !== undefined || b.dueAt !== undefined)) await ctx.canopy.patchTask(it.backendRef!, { ...(up.title !== it.title && { title: up.title }), ...(up.detail !== it.detail && { description: up.detail }), ...(up.dueAt !== it.dueAt && up.dueAt && { dueDate: up.dueAt.slice(0, 10) }) }).catch((e) => console.error('[canopy] update failed', (e as Error).message));
+      return send(res, 200, { item: up });
     }
-    if ((m = /^\/items\/([0-9a-f-]+)\/(complete|drop|stage)$/.exec(path)) && method === 'POST') {
+    if ((m = /^\/items\/([\w-]+)$/.exec(path)) && method === 'DELETE') { const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.'); ctx.items.remove(it.id); rmSync(join(ctx.cfg.dataDir, 'attachments', it.id), { recursive: true, force: true }); return send(res, 200, { ok: true }); }
+    if ((m = /^\/items\/([\w-]+)\/(complete|drop|stage|reopen)$/.exec(path)) && method === 'POST') {
       const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.');
       const b = m[2] === 'stage' ? await readJson(req) : {};
-      const a: Action = m[2] === 'stage' ? { op: 'stage', itemId: it.id, stageId: String(b.stageId ?? ''), confidence: 1, flags: [], why: 'set in web UI' }
-        : { op: m[2] === 'complete' ? 'complete' : 'drop', itemId: it.id, confidence: 1, flags: [], why: 'set in web UI' };
-      const r = await applyAction(ctx, a, null, 'owner'); return send(res, 200, { summary: r.summary, item: r.item });
+      if (m[2] === 'stage') { if (typeof b.stageId !== 'string' || !b.stageId) throw new HttpError(400, 'stageId is required.'); return send(res, 200, { item: ctx.items.setStage(it.id, b.stageId, 'owner', typeof b.pipelineId === 'string' ? { pipelineId: b.pipelineId } : {}) }); }
+      if (m[2] === 'reopen') return send(res, 200, { item: ctx.items.reopen(it.id, 'owner') });
+      const a: Action = { op: m[2] === 'complete' ? 'complete' : 'drop', itemId: it.id, confidence: 1, flags: [], why: 'set in the app' };
+      const r = await applyAction(ctx, a, null, 'owner'); return send(res, 200, { summary: r.summary, item: r.item ?? ctx.items.get(it.id) });
+    }
+    if ((m = /^\/items\/([\w-]+)\/comments$/.exec(path)) && method === 'POST') { const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.'); ctx.items.comment(it.id, (await readJson(req)).body, 'owner'); return send(res, 201, ctx.items.detail(it.id)); }
+    if ((m = /^\/items\/([\w-]+)\/links$/.exec(path)) && (method === 'POST' || method === 'DELETE')) {
+      const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.'); const b = await readJson(req);
+      const other = ctx.items.find(String(b.otherId ?? '')); if (!other) throw new HttpError(404, 'The item to link to was not found.');
+      if (method === 'POST') ctx.items.addLink(it.id, other.id, String(b.kind ?? 'related'), 'owner'); else ctx.items.removeLink(it.id, other.id, String(b.kind ?? 'related'));
+      return send(res, 200, ctx.items.detail(it.id));
+    }
+    if ((m = /^\/items\/([\w-]+)\/files$/.exec(path)) && method === 'POST') {
+      const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.');
+      const data = await readBody(req, FILE_LIMIT); if (!data.length) throw new HttpError(400, 'Empty file.');
+      const name = (url.searchParams.get('name') ?? 'file').replace(/[^\w.\- ]+/g, '_').replace(/^\.+/, '').slice(-100) || 'file';
+      const mime = String(req.headers['content-type'] ?? 'application/octet-stream').split(';')[0].slice(0, 100);
+      const dir = join(ctx.cfg.dataDir, 'attachments', it.id); mkdirSync(dir, { recursive: true });
+      const rel = join('attachments', it.id, `${Date.now()}-${name}`); writeFileSync(join(ctx.cfg.dataDir, rel), data);
+      ctx.items.addFile(it.id, { name, path: rel, size: data.length, mime }); return send(res, 201, ctx.items.detail(it.id));
+    }
+    if ((m = /^\/items\/([\w-]+)\/files\/(\d+)$/.exec(path)) && (method === 'GET' || method === 'DELETE')) {
+      const it = ctx.items.find(m[1]); const f = it && ctx.items.file(Number(m[2])); if (!it || !f || f.itemId !== it.id) throw new HttpError(404, 'Not found.');
+      const abs = resolve(ctx.cfg.dataDir, f.path); if (!abs.startsWith(resolve(ctx.cfg.dataDir, 'attachments') + sep)) throw new HttpError(404, 'Not found.');
+      if (method === 'DELETE') { ctx.items.removeFile(f.id); rmSync(abs, { force: true }); return send(res, 200, ctx.items.detail(it.id)); }
+      if (!existsSync(abs)) throw new HttpError(404, 'The file is gone from disk.');
+      const data = readFileSync(abs); const safe = /^(image\/(png|jpeg|gif|webp)|application\/pdf|text\/plain)$/.test(f.mime);
+      res.writeHead(200, { 'content-type': safe ? f.mime : 'application/octet-stream', 'content-length': data.length, 'content-disposition': `${safe ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=3600' });
+      return void res.end(data);
     }
     if ((m = /^\/connectors\/([\w-]+)\/instructions$/.exec(path)) && method === 'PUT') {
       try { return send(res, 200, { instructions: setConnectorInstructions(ctx, m[1], String((await readJson(req)).text ?? '')) }); } catch (e) { throw new HttpError(400, (e as Error).message); }
@@ -305,12 +330,15 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
     }
     if (path === '/ask' && method === 'POST') { const b = await readJson(req, IMAGE_BODY_LIMIT); let images; try { images = await prepareImages(parseUploads(b.images)); } catch (e) { throw new HttpError(400, (e as Error).message); } { const text = String(b.question ?? ''); const answer = await ask(ctx, text, toLlmImages(images)); logChat(ctx, { kind: 'ask', text, reply: answer, pictures: images.length }); return send(res, 200, { answer }); } }
 
-    if (path === '/items' && method === 'GET') return send(res, 200, { items: ctx.items.list({ state: url.searchParams.get('state') ?? 'open', kind: url.searchParams.get('kind') ?? undefined, limit: Number(url.searchParams.get('limit') ?? 200), hidePowerSchool: true }) });
-    if ((m = /^\/items\/([0-9a-f-]+)$/.exec(path)) && method === 'GET') {
-      const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.');
-      return send(res, 200, { item: it, events: ctx.items.events(it.id) });
+    if (path === '/items' && method === 'GET') {
+      const q = url.searchParams; const g = (k: string) => q.get(k) ?? undefined;
+      return send(res, 200, { items: ctx.items.list({ state: q.get('state') ?? 'open', kind: g('kind'), q: g('q'), stage: g('stage'), pipeline: g('pipeline'), assignee: g('assignee'), tag: g('tag'), priority: g('priority'), limit: Number(q.get('limit') ?? 200), hidePowerSchool: true }) });
     }
-    if ((m = /^\/items\/([0-9a-f-]+)\/(ack|snooze)$/.exec(path)) && method === 'POST') {
+    if ((m = /^\/items\/([\w#-]+)$/.exec(path)) && method === 'GET') {
+      const it = ctx.items.find(decodeURIComponent(m[1])); if (!it) throw new HttpError(404, 'Not found.');
+      return send(res, 200, ctx.items.detail(it.id));
+    }
+    if ((m = /^\/items\/([\w-]+)\/(ack|snooze)$/.exec(path)) && method === 'POST') {
       const it = ctx.items.find(m[1]); if (!it) throw new HttpError(404, 'Not found.');
       if (m[2] === 'ack') return send(res, 200, { item: ack(ctx, it) });
       const until = parseSnooze(String((await readJson(req)).for ?? ''), ctx.now(), ctx.cfg.tz, ctx.cfg.quietHours);
@@ -326,7 +354,7 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
   return createServer(async (req, res) => {
     try { await route(req, res); }
     catch (e) {
-      if (e instanceof HttpError) return send(res, e.status, { error: e.message });
+      if (e instanceof HttpError || e instanceof WorkflowError) return send(res, e.status, { error: e.message });
       console.error(e); send(res, 500, { error: 'Internal error.' });
     }
   });

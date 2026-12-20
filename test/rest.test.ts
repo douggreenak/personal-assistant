@@ -16,7 +16,6 @@ import { setResolverForTests, validateManifest, assertPublicHttps, isPrivateIp, 
 import { decide, listApprovals } from '../src/approvals.ts';
 import { canopySync } from '../src/sync/canopy.ts';
 import { CanopyClient } from '../src/backends/canopy.ts';
-import { applyTicketingEvent } from '../src/sync/ticketing.ts';
 import { indexPaths } from '../src/index/indexer.ts';
 import { ask } from '../src/qa.ts';
 import { handleOwnerText } from '../src/commands.ts';
@@ -245,16 +244,6 @@ test('Canopy sync: PowerSchool assignments never become items; user tasks and gr
   state.assignments = []; state.overdue = [];
   r = await canopySync(ctx);
   assert.equal(ctx.items.list({ state: 'open' }).filter((i) => i.externalKey?.startsWith('canopy:due') || i.externalKey?.startsWith('canopy:overdue')).length, 0);
-});
-
-test('Ticketing webhook mirrors stage changes and closes the local item', async () => {
-  const { ctx } = makeCtx([]);
-  const { item } = ctx.items.create({ kind: 'ticket', title: 'Encoder', backend: 'ticketing', backendRef: '7', stageId: 'reported', stageLabel: 'Reported' });
-  assert.equal(applyTicketingEvent(ctx, { type: 'ticket.stage_changed', data: { ticket: { id: 7, stageId: 'diagnosing', stageLabel: 'Diagnosing', open: true } } }), true);
-  assert.equal(ctx.items.get(item.id)!.stageLabel, 'Diagnosing');
-  applyTicketingEvent(ctx, { type: 'ticket.closed', data: { id: 7, stageId: 'closed', stageLabel: 'Closed', open: false } });
-  assert.equal(ctx.items.get(item.id)!.state, 'done');
-  assert.equal(applyTicketingEvent(ctx, { type: 'ticket.stage_changed', data: { ticket: { id: 999, stageId: 'x' } } }), false);
 });
 
 test('search + Q&A: indexes files and messages, answers with citations, refuses when nothing matches', async () => {

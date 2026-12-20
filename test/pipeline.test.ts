@@ -19,7 +19,7 @@ test('one rambling message becomes separate tasks of the right kinds', async () 
   assert.equal(await processNext(ctx), true);
   const items = ctx.items.list({ state: 'open' });
   assert.deepEqual(items.map((i) => i.title).sort(), ['Encoder dropping frames', 'Order SDI cables']);
-  assert.equal(items.find((i) => i.kind === 'ticket')!.backend, 'ticketing');
+  assert.equal(items.find((i) => i.kind === 'ticket')!.pipelineId, 'it');
   assert.equal(fakes.tickets.length, 1);
   const cables = items.find((i) => i.title === 'Order SDI cables')!; assert.equal(cables.kind, 'task'); assert.equal(cables.nextNagAt, null); assert.equal(cables.dueAt, '2026-11-25T18:00:00.000Z');   // "remind me" is a plain task, due 09:00 AKST (UTC-9), that never nags
   // the money-flagged one waits for approval instead of being created

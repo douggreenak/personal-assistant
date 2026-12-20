@@ -7,9 +7,7 @@ import { ClaudeCliLlm } from './llm.ts';
 import { recordUsage } from './llmusage.ts';
 import { ConsoleNotifier, MultiNotifier, NtfyNotifier, type Notifier } from './notify.ts';
 import { join } from 'node:path';
-import { LocalTicketing } from './tickets/local.ts';
-import { openDb as openTicketsDb } from './tickets/db.ts';
-import { applyTicketingEvent } from './sync/ticketing.ts';
+import { importTickets, ensureNumbers } from './unify.ts';
 import { CanopyClient } from './backends/canopy.ts';
 import { ServiceAccount, UserOAuth } from './google/auth.ts';
 import { pollGmail } from './google/gmail.ts';
@@ -40,10 +38,12 @@ const user = cfg.google.oauth?.refreshToken ? new UserOAuth(cfg.google.oauth.cli
 // ctx.notify is swapped in below once the chat bot (which needs ctx) exists.
 const ctx: Ctx = {
   cfg, db, items: new ItemStore(db), llm: new ClaudeCliLlm({ ...cfg.claude, onUsage: (u) => recordUsage(db, u) }), now: () => new Date(), notify: new ConsoleNotifier(),
-  ticketing: new LocalTicketing(openTicketsDb(join(cfg.dataDir, 'tickets.db'))),   // the ticket tracker is built in
   canopy: cfg.canopy ? new CanopyClient(cfg.canopy.url, cfg.canopy.readToken, cfg.canopy.writeToken) : undefined,
 };
-ctx.ticketing!.onChange = (type, data) => { try { applyTicketingEvent(ctx, { type, data: data as Record<string, unknown> }); } catch (e) { console.error('[tickets] mirror failed', (e as Error).message); } };   // edits made in the Tickets tab reach the item list
+{   // tasks and tickets are one list: bring the old tracker's tickets across once (data/tickets.db stays as a backup), then number everything
+  try { const r = importTickets(db, join(cfg.dataDir, 'tickets.db')); if (r) console.log(`[items] merged the ticket tracker: ${r.imported} ticket(s) imported, ${r.merged} matched existing items`); } catch (e) { console.error('[items] ticket import failed (will retry on next start):', (e as Error).message); }
+  ensureNumbers(db);
+}
 const bot = sa ? new ChatBot(ctx, sa) : null;
 const targets: Notifier[] = [new ConsoleNotifier()];
 if (bot) targets.push(bot);
