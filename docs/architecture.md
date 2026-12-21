@@ -24,7 +24,7 @@ Every source (voice, texts, Gmail, Chat, connectors, your own typing) is reduced
 6. **Validate** (`parseActions` in `src/actions.ts`): drop bad ops, ids not in the candidate list, stages not in the pipeline; clamp confidence; cap lengths.
 7. **Decide** (`src/policy.ts`): `apply` or `ask` per action.
 8. **Apply** (`applyAction`) or **queue an approval** (`src/approvals.ts`). A backend failure parks the action in the approval queue instead of losing it.
-9. **Announce**: non-chat sources send "Done: …" to Chat; chat replies include the summary directly.
+9. **Announce**: non-chat sources send "Done: …" to Chat (text messages are the exception: the work is done silently, since the text itself already alerted you); chat replies include the summary directly.
 
 ## The chat agent (`src/agent.ts`)
 What you type in chat (or Google Chat, or the web UI) is **not** matched against phrasings. Only whole-message exact commands (`open`, `approve 3`, `ack ID`, `snooze ID 2h`, `help`, `connector ...`) are handled instantly without a model. Everything else goes to an agent loop: each step the model names one **tool** and its arguments, the assistant runs it and feeds the result back, and the model decides the next step until it replies. The model still never gets real tools; it only returns JSON.

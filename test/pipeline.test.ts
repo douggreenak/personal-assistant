@@ -178,3 +178,14 @@ test('a question to the owner becomes a "reply" task, and the owner\'s answer in
   assert.match(llm.calls[1].prompt, new RegExp(`still has 1 open item[\\s\\S]*id=${item.id}[\\s\\S]*return op "complete"`));
   assert.doesNotMatch(llm.calls[0].prompt, /still has \d+ open item/);          // the hint is only for messages the owner sent
 });
+
+test('a text message still creates the task, but sends no notification (the text itself is the alert)', async () => {
+  const { ctx, notify } = makeCtx([{ actions: [act({ op: 'create', kind: 'task', title: 'Send Sam the quote' })] }, { actions: [act({ op: 'create', kind: 'task', title: 'Gmail one' })] }], { now: NOW });
+  storeMessage(ctx, { source: 'mac', sourceId: 't1', sender: '+15550001', body: 'Can you send me the quote?' });
+  await processNext(ctx);
+  assert.ok(ctx.items.list().some((i) => i.title === 'Send Sam the quote'));
+  assert.equal(notify.sent.length, 0);
+  storeMessage(ctx, { source: 'gmail', sourceId: 'g1', sender: 'a@b.c', body: 'Please call me' });   // other sources are still announced
+  await processNext(ctx);
+  assert.equal(notify.sent.length, 1);
+});

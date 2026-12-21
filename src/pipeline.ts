@@ -159,7 +159,8 @@ export async function processNextReport(ctx: Ctx): Promise<{ msg: MessageRow; re
     const report = await processMessage(ctx, msg);
     ctx.db.prepare('UPDATE messages SET processed_at = ?, retry_at = NULL, error = NULL WHERE id = ?').run(nowIso(), msg.id);
     // Chat replies carry their own summary; everything else is announced here.
-    if (msg.source !== 'chat') await announce(ctx, msg, report);
+    // Text messages already buzz the phone from the person who sent them: the work is still done (items, tasks, events), just not announced.
+    if (msg.source !== 'chat' && msg.source !== 'mac') await announce(ctx, msg, report);
     return { msg, report };
   } catch (e) {
     const err = (e as Error).message.slice(0, 300);
