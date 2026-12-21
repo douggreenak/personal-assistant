@@ -51,7 +51,7 @@ function attachCard(path) {
   return card;
 }
 /** Pictures Claude refers to (reads, writes, screenshots it mentions): small previews that open in the viewer. Paths the server can't show are dropped quietly. */
-const PIC_PATH = /(?<![\w@/.-])(\/(?:[\w.@+ -]+\/)*[\w.@+ -]+\.(?:png|jpe?g|gif|webp|bmp|avif))(?![\w/])/gi;
+const PIC_PATH = /(?<![\w@/.-])(\/(?:[\w.@+-]+\/)*[\w.@+-]+\.(?:png|jpe?g|gif|webp|bmp|avif))(?![\w/])/gi;
 const picturePaths = (...texts) => { const seen = new Set(); for (const t of texts) for (const m of String(t || '').matchAll(PIC_PATH)) { const p = m[1].trim(); if (!p.includes('/.claude-uploads/')) seen.add(p); if (seen.size >= 6) return [...seen]; } return [...seen]; };
 function pictureRow(paths) {
   if (!paths.length) return null; const row = h('div', { class: 'code-atts code-refpics' });
