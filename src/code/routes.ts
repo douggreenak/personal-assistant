@@ -8,10 +8,18 @@ import { realpathSync, statSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname } from 'node:path';
 
 const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/plain; charset=utf-8', json: 'text/plain; charset=utf-8', log: 'text/plain; charset=utf-8' };
-/** Only files the Code tab itself saved (in a .claude-uploads folder) can be read back; nothing else on disk is reachable through this. */
-function uploadedFile(path: string): { data: Buffer; type: string } {
+/** Files the Code tab itself saved (in a .claude-uploads folder) can be read back… */
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
+const inside = (dir: string, file: string) => file === dir || file.startsWith(dir.endsWith('/') ? dir : dir + '/');
+/** …and pictures (not other files) that live inside a project folder or the code root, so Claude's references to them can be previewed. */
+export function uploadedFile(ctx: Ctx, path: string): { data: Buffer; type: string } {
   let real: string; try { real = realpathSync(path); } catch { throw new C.CodeError('No such file.', 404); }
-  if (!path.startsWith('/') || basename(dirname(real)) !== '.claude-uploads' || !statSync(real).isFile()) throw new C.CodeError('Not an uploaded file.', 403);
+  if (!path.startsWith('/') || !statSync(real).isFile()) throw new C.CodeError('Not an uploaded file.', 403);
+  if (basename(dirname(real)) !== '.claude-uploads') {
+    const roots = [C.rootDir(ctx), ...C.listProjects(ctx).map((p) => p.path)].map((r) => { try { return realpathSync(r); } catch { return ''; } }).filter(Boolean);
+    if (!PICTURE.test(real) || !roots.some((r) => inside(r, real))) throw new C.CodeError('Not an uploaded file.', 403);
+    if (statSync(real).size > 20 * 1024 * 1024) throw new C.CodeError('Too large.', 413);
+  }
   if (statSync(real).size > 51 * 1024 * 1024) throw new C.CodeError('Too large.', 413);
   return { data: readFileSync(real), type: TYPES[extname(real).slice(1).toLowerCase()] ?? 'application/octet-stream' };
 }
@@ -69,7 +77,7 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if ((m = /^\/code\/sessions\/([\w-]+)\/commands$/.exec(path)) && method === 'GET') return ok({ commands: C.listCommands(ctx, m[1]) });
     if ((m = /^\/code\/sessions\/([\w-]+)\/usage$/.exec(path)) && method === 'GET') return ok(C.sessionUsage(ctx, m[1]));
     if ((m = /^\/code\/sessions\/([\w-]+)\/upload$/.exec(path)) && method === 'POST') return ok({ path: C.saveUpload(ctx, m[1], await h.body(51 * 1024 * 1024), query.get('name') ?? 'file') });
-    if (path === '/code/file' && method === 'GET') { const f = uploadedFile(query.get('path') ?? ''); h.raw(f.data, f.type); return true; }
+    if (path === '/code/file' && method === 'GET') { const f = uploadedFile(ctx, query.get('path') ?? ''); h.raw(f.data, f.type); return true; }
     if (path === '/code/usage' && method === 'GET') return ok(C.usageOverview(ctx, Math.min(90, Math.max(1, Number(query.get('days') ?? 14) || 14))));
     if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
     if (path === '/code/usage/plan' && method === 'GET') return ok(await C.planUsage(ctx, query.get('force') === '1'));

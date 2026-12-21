@@ -50,6 +50,14 @@ function attachCard(path) {
   blobOf(path).then((b) => { meta.textContent = ext + ' · ' + bytes(b.blob.size); }).catch(() => card.classList.add('gone'));
   return card;
 }
+/** Pictures Claude refers to (reads, writes, screenshots it mentions): small previews that open in the viewer. Paths the server can't show are dropped quietly. */
+const PIC_PATH = /(?<![\w@/.-])(\/(?:[\w.@+ -]+\/)*[\w.@+ -]+\.(?:png|jpe?g|gif|webp|bmp|avif))(?![\w/])/gi;
+const picturePaths = (...texts) => { const seen = new Set(); for (const t of texts) for (const m of String(t || '').matchAll(PIC_PATH)) { const p = m[1].trim(); if (!p.includes('/.claude-uploads/')) seen.add(p); if (seen.size >= 6) return [...seen]; } return [...seen]; };
+function pictureRow(paths) {
+  if (!paths.length) return null; const row = h('div', { class: 'code-atts code-refpics' });
+  for (const p of paths) { const c = attachCard(p); row.append(c); blobOf(p).catch(() => { c.remove(); if (!row.childElementCount) row.remove(); }); }
+  return row;
+}
 /** A message you sent: its attachment lines as cards, the rest as text. */
 function userBody(text) {
   const paths = []; const rest = String(text).replace(ATT, (_, p) => { paths.push(p); return ''; }).trim();
@@ -377,6 +385,7 @@ export default async function code(view) {
         }
         box.append(h('div', { class: 'code-diffstat' }, h('span', { class: 'add' }, '+' + m.patch.added), ' ', h('span', { class: 'del' }, '−' + m.patch.removed), m.patch.file ? h('span', { class: 'mono muted' }, ' ' + m.patch.file.split('/').slice(-2).join('/')) : ''), pre);
       } else box.append(h('pre', { class: 'code-pre' + (m.isError ? ' err' : '') }, m.text.length > 3000 ? m.text.slice(0, 3000) + '\n…' : m.text || '(no output)'));
+      const rp = pictureRow(picturePaths(m.text.slice(0, 4000))); if (rp) box.append(rp);
       const notes = [m.interrupted && 'Interrupted', (m.text.length > 3000 || m.truncated) && `Output shortened (${kfmt(m.truncated || m.text.length)} characters in all) — the terminal view has the rest`].filter(Boolean);
       if (notes.length) box.append(h('div', { class: 'code-rnote muted s' }, notes.join(' · ')));
       return box;
@@ -394,9 +403,9 @@ export default async function code(view) {
       if (m.t === 'note' && m.kind === 'compact') return void into.append(h('div', { class: 'code-compact', role: 'separator' }, h('span', { class: 'wave' }), h('span', { class: 'lbl' }, icon(/clear/i.test(m.text) ? 'cleaning_services' : 'compress'), m.text || 'Conversation compacted'), h('span', { class: 'wave' })));
       if (m.t === 'note') return void into.append(h('div', { class: 'code-note' }, m.text));
       if (m.t === 'assistant') for (const b of m.blocks) {
-        if (b.type === 'text') { const el = h('div', { class: 'bubble bot code-bot' }, md(b.text)); decorate(el, b.text); into.append(el); }
+        if (b.type === 'text') { const el = h('div', { class: 'bubble bot code-bot' }, md(b.text)); decorate(el, b.text); const pr = pictureRow(picturePaths(b.text)); if (pr) el.append(pr); into.append(el); }
         else if (b.type === 'thinking') into.append(h('details', { class: 'code-think' }, h('summary', {}, 'Thinking'), h('div', { class: 'muted' }, md(b.text))));
-        else { const out = h('div', { class: 'code-out' }); const card = h('details', { class: 'code-tool pending', 'data-tool': b.name }, h('summary', {}, h('span', { class: 'code-dot' }), h('b', {}, b.name), h('span', { class: 'mono muted code-tsum' }, toolSummary(b).slice(0, 140)), icon('keyboard_arrow_down')), toolBody(b), out); tools.set(b.id, out); if (orphans.has(b.id)) { out.append(orphans.get(b.id)); orphans.delete(b.id); } if (b.name === 'TodoWrite') card.open = true; into.append(card); }
+        else { const out = h('div', { class: 'code-out' }); const card = h('details', { class: 'code-tool pending', 'data-tool': b.name }, h('summary', {}, h('span', { class: 'code-dot' }), h('b', {}, b.name), h('span', { class: 'mono muted code-tsum' }, toolSummary(b).slice(0, 140)), icon('keyboard_arrow_down')), toolBody(b), out); const ip = pictureRow(picturePaths(fileOf(b.input || {}), b.name === 'Bash' ? '' : JSON.stringify(b.input || {}).replace(/\\n/g, ' ').slice(0, 1500))); tools.set(b.id, out); if (orphans.has(b.id)) { out.append(orphans.get(b.id)); orphans.delete(b.id); } if (b.name === 'TodoWrite') card.open = true; into.append(card); if (ip) into.append(ip); }
       }
       if (m.t === 'result') { const out = tools.get(m.toolUseId); const node = resultEl(m); if (out) { out.append(node); const d = out.closest('details'); d?.classList.remove('pending'); if (m.isError) d?.classList.add('error'); if (m.patch && d?.dataset.tool !== 'Write') out.previousElementSibling?.classList.add('superseded'); if (m.meta && !d?.querySelector('.code-tsum + .code-tmeta')) d?.querySelector('summary .code-tsum')?.after(h('span', { class: 'code-tmeta' }, m.meta)); } else orphans.set(m.toolUseId, node); }   // its tool call is further up: shown when that part is loaded
     }

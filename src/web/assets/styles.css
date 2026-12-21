@@ -840,6 +840,7 @@ body.code-page button, body.code-page md-icon-button, body.code-page md-text-but
 .code-tmeta { flex: none; font-size: .72rem; color: var(--md-sys-color-on-surface-variant); background: var(--md-sys-color-surface-container-highest); border-radius: 8px; padding: 1px 7px; white-space: nowrap; }
 .code-details { display: flex; flex-direction: column; gap: 6px; min-width: min(420px, 80vw); } .code-kv { display: flex; justify-content: space-between; gap: 16px; font-size: .88rem; } .code-kv > span:last-child { text-align: right; overflow-wrap: anywhere; }
 .code-kh { margin: 8px 0 4px; } .code-details .code-chips { display: flex; flex-wrap: wrap; gap: 6px; } .code-files { max-height: 160px; overflow: auto; }
+.code-refpics { justify-content: flex-start; margin: 4px 0 8px; }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
