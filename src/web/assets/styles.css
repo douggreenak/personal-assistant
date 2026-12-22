@@ -1120,6 +1120,24 @@ body.code-page .code-side-top md-filled-tonal-button .ic { background: var(--md-
 body.code-page .code-side-top md-filled-tonal-button { --md-filled-tonal-button-hover-state-layer-color: var(--md-sys-color-on-surface); font-weight: 500; }
 body.code-page .code-main h2.code-title { font-family: var(--font); font-weight: 500; }
 
+/* ---- phone fixes (from a real phone screenshot) ---- */
+body.code-page .code-chat > .code-working { flex: none !important; min-height: 34px; height: auto !important; line-height: 1.4; overflow: visible !important; }
+body.code-page .code-working .wlabel { line-height: 1.5; padding: 2px 0; }
+body.code-page .tag.code-state { background: none; border: 0; padding: 0 2px; color: var(--md-sys-color-on-surface-variant); font-weight: 400; font-size: .85rem; }
+body.code-page .tag.code-state[data-state=working] { color: var(--md-sys-color-primary); }
+body.code-page .tag.code-state[data-state=permission], body.code-page .tag.code-state[data-state=dialog] { color: var(--md-sys-color-error); font-weight: 500; }
+body.code-page .code-msgs .bubble.me.queued { border: 1px dashed color-mix(in srgb, var(--md-sys-color-on-surface-variant) 55%, transparent); background: transparent; color: var(--md-sys-color-on-surface-variant); box-shadow: none; }
+body.code-page .code-msgs .bubble.me.queued .queued-note { font-size: .75rem; }
+body.code-page .code-tools md-filled-tonal-icon-button { --md-filled-tonal-icon-button-container-shape: 10px; --md-filled-tonal-icon-button-container-width: 34px; --md-filled-tonal-icon-button-container-height: 34px; --md-filled-tonal-icon-button-container-color: var(--md-sys-color-surface-container-high); --md-filled-tonal-icon-button-icon-size: 18px; }
+@media (max-width: 900px) {
+  body.code-page .code-layout { border-left: 0; }
+  body.code-page .code-main { padding-inline: 12px; }
+  body.code-page .code-msgs { padding-inline: 0; gap: 18px; padding-top: 12px; }
+  body.code-page .code-msgs .bubble.me { max-width: 88%; }
+  body.code-page .code-msgs .bubble.bot { font-size: 1.125rem; }
+  body.code-page .code-quick { padding-inline: 4px; }
+}
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)
