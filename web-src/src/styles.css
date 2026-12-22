@@ -1225,3 +1225,16 @@ body.code-page .code-tool.pending > summary, body.code-page .code-think.live > s
 body.code-page .code-tool.pending > summary, body.code-page .code-think.live > summary { width: fit-content; max-width: 100%; }
 body.code-page .code-tool.pending > summary *, body.code-page .code-think.live > summary * { -webkit-text-fill-color: transparent; color: transparent; }
 body.code-page .code-tool.pending > summary .code-tmeta, body.code-page .code-think.live > summary .code-tmeta { -webkit-text-fill-color: currentColor; color: var(--md-sys-color-on-surface-variant); }
+
+/* ---- terminal view ---- */
+body.code-page .code-main > .code-term { max-width: none; margin: 4px 16px 14px; flex: 1 1 0; min-height: 0; gap: 8px; }
+body.code-page .code-term { border: 0; border-radius: 0; overflow: visible; }
+body.code-page .term-host { background: #121212; border: 1px solid #2B2B2B; border-radius: 12px; padding: 12px 14px; height: auto; flex: 1 1 0; min-height: 200px; box-sizing: content-box; }
+body.code-page .term-host .xterm { height: 100%; }
+body.code-page .term-keys { display: flex !important; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; padding: 0 2px; }
+body.code-page .term-keys::-webkit-scrollbar { display: none; }
+body.code-page .term-keys > * { flex: none; background: var(--md-sys-color-surface-container); border-radius: 8px; --md-outlined-button-outline-width: 0px; --md-outlined-button-container-height: 28px; --md-outlined-button-label-text-size: .75rem; --md-outlined-button-leading-space: 10px; --md-outlined-button-trailing-space: 10px; --md-outlined-button-label-text-color: var(--md-sys-color-on-surface); }
+body.code-page .term-keys > * { height: 30px; min-height: 0; }
+body.code-page .term-keys > *::part(button) { height: 30px; }
+body.code-page .code-session-head:has(.seg button[data-view=term][aria-pressed=true]) .code-only { display: none; }
+@media (max-width: 900px) { body.code-page .code-main > .code-term { margin: 2px 8px 10px; } body.code-page .term-host { padding: 8px 8px; border-radius: 10px; } }

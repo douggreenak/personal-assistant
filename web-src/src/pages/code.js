@@ -513,7 +513,7 @@ export default async function code(view) {
     const TERM_KEYS = { Escape: '\x1b', Tab: '\t', BTab: '\x1b[Z', Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', 'C-c': '\x03', Enter: '\r' };
     const termPress = (k) => { termSend(TERM_KEYS[k] ?? ''); xt?.focus(); };
     const fitTerm = () => {
-      if (!xt || ext || termPane.hidden) return; try { fit.fit(); } catch { return; }
+      if (!xt || ext || termPane.hidden) return; try { const d = fit.proposeDimensions(); if (!d || !isFinite(d.cols) || !isFinite(d.rows)) return; const cols = Math.max(20, d.cols - 1), rows = Math.max(5, d.rows); if (cols !== xt.cols || rows !== xt.rows) xt.resize(cols, rows); } catch { return; }   // one column of slack: the measured width can be a hair too generous, which clipped the last letters of long lines
       const sig = xt.cols + 'x' + xt.rows; if (sig === sizeSig || xt.cols < 20) return; sizeSig = sig;
       api(`${base}/resize`, { method: 'POST', body: { cols: xt.cols, rows: xt.rows } }).then(() => kick(120), () => {});
     };
