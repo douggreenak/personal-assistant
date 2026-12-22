@@ -77,3 +77,6 @@ The assistant container never runs Claude Code itself. A tmux server runs on the
 
 ## Setup helper
 Every connection setup dialog (System → click a connection that isn't set up) and the Connectors "Add a connector" dialog end with **Stuck? Ask for help**: a small chat where you can ask a question and paste/attach a screenshot of what you're looking at (a Google Cloud page, an error). The assistant answers with the next concrete step, knowing which guide is open and which connections already work. Screenshots are shrunk before the model sees them (`POST /help`, see [API](api.md)); the panel's history is not stored.
+
+## Code tab demo (for design work)
+`node web-src/e2e/demo.mjs [port] [host]` starts a throw-away server with a stand-in Claude and a seeded conversation (thinking, tool calls, a real diff, a picture, a table, code) and prints the URL and password. `SHOTS=<dir> DEMO_INFO=<demo-info.json> node web-src/e2e/demoshots.mjs` screenshots every part of the Code tab from it (`SIZES=d|m`, `MODE=dark`). The Code tab's Claude-style theme is the last block of `web-src/src/styles.css`, scoped to `body.code-page`.

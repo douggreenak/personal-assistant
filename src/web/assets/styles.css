@@ -966,6 +966,79 @@ body.code-page .code-srow:focus-visible, body.code-page .code-proj-name:focus-vi
 body.code-page .code-srow.sel:focus-visible, body.code-page .code-proj.sel .code-proj-name:focus-visible { box-shadow: none; }
 body.code-page .code-side .sel, body.code-page .code-side button:focus-visible { outline: 0 !important; }
 
+/* ---- second pass: header, sidebar foot, tools, diffs, composer, slash menu, dialogs ---- */
+@media (min-width: 901px) {
+/* header: title takes the room, controls are small quiet icon buttons */
+body.code-page .code-session-head .code-ph { gap: 6px; flex-wrap: nowrap; }
+body.code-page .code-session-head .code-ph > div[style] { flex: 1 1 0 !important; min-width: 0; }
+body.code-page .code-title { font-size: .98rem; font-weight: 500; letter-spacing: 0; }
+body.code-page .code-head-right { flex: none; gap: 2px; align-items: center; }
+body.code-page .code-head-right md-outlined-button { min-width: 0; width: 34px; --md-outlined-button-leading-space: 0px; --md-outlined-button-trailing-space: 0px; --md-outlined-button-with-leading-icon-leading-space: 0px; --md-outlined-button-with-leading-icon-trailing-space: 0px; --md-outlined-button-icon-size: 20px; --md-outlined-button-container-height: 34px; }
+body.code-page .code-head-right .lbl { display: none; }
+body.code-page .code-head-right .ctx-cost { display: none; }
+body.code-page .code-head-right .tag.code-state { border: 0; background: none; padding: 0 4px; color: var(--md-sys-color-on-surface-variant); font-size: .78rem; }
+body.code-page .code-head-right .tag.code-state[data-state=working] { color: var(--md-sys-color-primary); } body.code-page .code-head-right .tag.code-state[data-state=permission], body.code-page .code-head-right .tag.code-state[data-state=dialog] { color: var(--md-sys-color-error); }
+body.code-page .code-only { border: 0; background: none; width: 34px; height: 34px; padding: 0; border-radius: 8px; justify-content: center; } body.code-page .code-only .lbl { display: none; } body.code-page .code-only:hover { background: var(--md-sys-color-surface-container); }
+body.code-page .code-only[aria-pressed=true] { background: var(--md-sys-color-surface-container-high); }
+body.code-page .seg button { padding: 4px 10px; font-size: .8rem; min-height: 28px; }
+
+}
+/* sidebar */
+body.code-page .code-proj-name { text-transform: none; letter-spacing: 0; font: 500 .8rem var(--font); }
+body.code-page .code-proj-name .ic { width: 18px; height: 18px; }
+body.code-page .code-side-foot { gap: 0; } body.code-page .code-side-foot button { min-width: 0; padding: 8px 4px; gap: 4px; font-size: .78rem; } body.code-page .code-side-foot button .ic { width: 18px; height: 18px; }
+body.code-page .code-side { min-width: 0; overflow: hidden; }
+
+/* tool rows: one quiet line, with the input as a short key/value list */
+.code-kv-list { display: grid; gap: 3px; padding: 4px 0 2px; font: .8rem/1.45 ui-monospace, 'SF Mono', Menlo, monospace; } .code-kv-list > div { display: flex; gap: 10px; min-width: 0; } .code-kv-list .k { flex: none; min-width: 74px; color: var(--md-sys-color-on-surface-variant); } .code-kv-list .v { min-width: 0; overflow-wrap: anywhere; }
+body.code-page .code-tool summary { min-height: 28px; align-items: center; } body.code-page .code-tool summary .ic { margin-left: auto; width: 18px; height: 18px; opacity: .6; transition: transform .15s; } body.code-page .code-tool[open] summary .ic { transform: rotate(180deg); }
+body.code-page .code-tool .code-tsum { font-size: .8rem; }
+body.code-page .code-tool .code-out { margin-top: 4px; }
+body.code-page .code-tool .code-pre { font-size: .78rem; }
+
+/* diffs: tinted full-width rows with a line-number gutter, like Claude Code */
+body.code-page .code-pre.diff { padding: 6px 0; border-radius: 8px; overflow-x: auto; }
+body.code-page .code-pre.diff > div { display: flex; padding: 0 10px 0 0; white-space: pre; min-width: max-content; }
+body.code-page .code-pre.diff .ln { flex: none; width: 3.2em; text-align: right; padding-right: 10px; color: var(--md-sys-color-on-surface-variant); opacity: .6; user-select: none; }
+body.code-page .code-pre.diff .sg { flex: none; width: 1.4em; user-select: none; }
+body.code-page .code-pre.diff .add { background: rgba(46, 125, 80, .16); color: inherit; } body.code-page .code-pre.diff .del { background: rgba(190, 60, 50, .15); color: inherit; }
+body.code-page .code-pre.diff .add .sg { color: #2F7D4F; } body.code-page .code-pre.diff .del .sg { color: var(--md-sys-color-error); }
+body.code-page .code-pre.diff .hunk { padding-left: 10px; margin: 2px 0 4px; }
+body.code-page .code-pre.diff .ctx { opacity: 1; } body.code-page .code-pre.diff .ctx > :not(.ln):not(.sg) { opacity: .7; }
+html[data-theme=dark] body.code-page .code-pre.diff .add { background: rgba(80, 170, 120, .18); } html[data-theme=dark] body.code-page .code-pre.diff .del { background: rgba(230, 110, 100, .17); }
+
+/* composer: neutral focus, model/permission pill on the right beside send, no hint line */
+body.code-page .code-composer { border-radius: 18px; }
+body.code-page .code-composer:focus-within { border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 28%, transparent); box-shadow: var(--cc-shadow); }
+body.code-page .code-hint { display: none; }
+body.code-page .code-tools .code-pill { margin-left: auto !important; margin-right: 6px !important; max-width: 60%; }
+body.code-page .code-main > .code-cmds { max-width: 768px; }
+body.code-page .code-main > .code-chat { max-width: 768px; }
+
+/* slash-command menu: a floating card above the composer */
+body.code-page .code-cmds { background: var(--cc-card); border: 1px solid var(--md-sys-color-outline-variant); border-radius: 14px; box-shadow: var(--cc-shadow); padding: 6px; max-height: 300px; overflow-y: auto; margin-bottom: 8px; }
+body.code-page .code-cmds button { border-radius: 8px; padding: 7px 10px; gap: 12px; align-items: baseline; font-size: .86rem; } body.code-page .code-cmds button:hover, body.code-page .code-cmds button[aria-selected=true] { background: var(--md-sys-color-surface-container); }
+body.code-page .code-cmds button b { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-weight: 500; font-size: .84rem; flex: none; } body.code-page .code-cmds button .muted { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* terminal view */
+body.code-page .code-main > .code-term { max-width: 960px; } body.code-page .code-term { border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px; overflow: hidden; }
+body.code-page .code-term-keys md-outlined-button, body.code-page [data-key] { --md-outlined-button-container-height: 32px; --md-outlined-button-container-shape: 8px; --btn-r: 8px; --md-outlined-button-label-text-size: .8rem; --md-outlined-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-outlined-button-leading-space: 12px; --md-outlined-button-trailing-space: 12px; --md-outlined-button-outline-color: var(--md-sys-color-outline-variant); }
+
+/* dialogs and form fields: compact card, 1px fields with a quiet focus */
+body.code-page md-dialog { max-width: min(520px, calc(100vw - 32px)); min-width: min(440px, calc(100vw - 32px)); --md-dialog-container-shape: 16px; }
+body.code-page md-dialog [slot=content] { font-size: .92rem; }
+body.code-page md-outlined-text-field, body.code-page md-outlined-select { --md-outlined-text-field-container-shape: 10px; --md-outlined-text-field-outline-width: 1px; --md-outlined-text-field-hover-outline-width: 1px; --md-outlined-text-field-focus-outline-width: 1.5px; --md-outlined-text-field-outline-color: var(--md-sys-color-outline-variant); --md-outlined-text-field-hover-outline-color: var(--md-sys-color-outline); --md-outlined-text-field-focus-outline-color: var(--md-sys-color-on-surface); --md-outlined-text-field-focus-label-text-color: var(--md-sys-color-on-surface); --md-outlined-text-field-label-text-color: var(--md-sys-color-on-surface-variant);
+  --md-outlined-select-text-field-container-shape: 10px; --md-outlined-select-text-field-outline-width: 1px; --md-outlined-select-text-field-hover-outline-width: 1px; --md-outlined-select-text-field-focus-outline-width: 1.5px; --md-outlined-select-text-field-outline-color: var(--md-sys-color-outline-variant); --md-outlined-select-text-field-hover-outline-color: var(--md-sys-color-outline); --md-outlined-select-text-field-focus-outline-color: var(--md-sys-color-on-surface); --md-outlined-select-text-field-focus-label-text-color: var(--md-sys-color-on-surface); }
+body.code-page md-dialog md-text-button { --md-text-button-label-text-color: var(--md-sys-color-on-surface); --md-text-button-container-shape: 8px; --btn-r: 8px; }
+body.code-page md-filled-button, body.code-page md-filled-tonal-button { font-weight: 500; }
+
+/* the page behind the Code tab is the same paper (so no lavender strips beside it), and phones keep the header on two rows */
+body.code-page { background: #FAF9F5; } html[data-theme=dark] body.code-page { background: #262624; }
+body.code-page .code-msgs .bubble.bot { position: relative; }
+body.code-page .code-copy-msg { top: auto; right: auto; bottom: -28px; left: -4px; }
+body.code-page .code-msgs .bubble.bot:has(.code-copy-msg) { margin-bottom: 24px; }
+body.code-page .code-only { border: 0; background: none; } body.code-page .code-only:hover { background: var(--md-sys-color-surface-container); }
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)

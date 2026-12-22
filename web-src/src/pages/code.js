@@ -368,12 +368,15 @@ export default async function code(view) {
     { const pin = () => { if (stick && view === 'chat' && !chatPane.hidden) msgs.scrollTop = msgs.scrollHeight; }; const ro = new ResizeObserver(pin); ro.observe(msgs); for (const c of msgs.children) ro.observe(c);
       new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) ro.observe(n); pin(); }).observe(msgs, { childList: true }); }
     { let raf = 0; msgs.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; stick = near(); jump.hidden = stick; }); }, { passive: true }); }
-    const fileOf = (i) => String(i.file_path || i.path || i.notebook_path || '');
+    const projPath = (p.path || '').replace(/\/$/, '');
+    const rel = (f) => (projPath && String(f).startsWith(projPath + '/') ? String(f).slice(projPath.length + 1) : String(f));
+    const fileOf = (i) => rel(String(i.file_path || i.path || i.notebook_path || ''));
     const toolBody = (b) => { const i = b.input || {}; const n = b.name;
       if (n === 'Bash') return h('pre', { class: 'code-pre' }, i.command || '');
       if (n === 'Edit' || n === 'MultiEdit') { const eds = n === 'Edit' ? [i] : i.edits || []; return h('div', {}, eds.slice(0, 6).map((e) => h('pre', { class: 'code-pre diff' }, ...String(e.old_string ?? '').split('\n').slice(0, 40).map((l) => h('div', { class: 'del' }, '- ' + l)), ...String(e.new_string ?? '').split('\n').slice(0, 40).map((l) => h('div', { class: 'add' }, '+ ' + l))))); }
       if (n === 'Write') return h('pre', { class: 'code-pre' }, String(i.content ?? '').split('\n').slice(0, 60).join('\n'));
       if (n === 'TodoWrite') return h('ul', { class: 'code-todos' }, (i.todos || []).map((t) => h('li', { class: t.status }, icon(t.status === 'completed' ? 'check_box' : t.status === 'in_progress' ? 'timelapse' : 'check_box_outline_blank'), ' ' + (t.content || ''))));
+      if (['Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'NotebookEdit', 'Agent', 'Task'].includes(n) && !i.prompt) return h('div', { class: 'code-kv-list' }, Object.entries(i).filter(([, v]) => v !== '' && v != null).slice(0, 8).map(([k, v]) => h('div', {}, h('span', { class: 'k' }, k.replace(/_/g, ' ')), h('span', { class: 'v' }, rel(typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 300)))));
       return h('pre', { class: 'code-pre' }, JSON.stringify(i, null, 2).slice(0, 2500)); };
     const toolSummary = (b) => { const i = b.input || {}; return b.name === 'Bash' ? String(i.description || i.command || '').split('\n')[0] : fileOf(i) || i.pattern || i.query || i.url || i.description || i.prompt?.slice?.(0, 80) || ''; };
     /** A tool's result: the real diff for edits (with line numbers and context), otherwise its text; with a note when Claude Code cut it short or it was interrupted. */
@@ -381,9 +384,10 @@ export default async function code(view) {
       const box = h('div', {});
       if (m.patch?.hunks?.length) {
         const pre = h('pre', { class: 'code-pre diff' });
-        for (const hk of m.patch.hunks) { pre.append(h('div', { class: 'hunk' }, `@@ line ${hk.newStart} @@`)); for (const l of hk.lines) { const c = l[0]; pre.append(h('div', { class: c === '+' ? 'add' : c === '-' ? 'del' : 'ctx' }, l)); }
+        for (const hk of m.patch.hunks) { pre.append(h('div', { class: 'hunk' }, `@@ line ${hk.newStart} @@`)); let o = hk.oldStart, nn = hk.newStart;
+          for (const l of hk.lines) { const c = l[0]; let num; if (c === '-') num = o++; else if (c === '+') num = nn++; else { num = nn++; o++; } pre.append(h('div', { class: c === '+' ? 'add' : c === '-' ? 'del' : 'ctx' }, h('span', { class: 'ln' }, String(num)), h('span', { class: 'sg' }, c === '+' || c === '-' ? c : ' '), l.slice(1))); }
         }
-        box.append(h('div', { class: 'code-diffstat' }, h('span', { class: 'add' }, '+' + m.patch.added), ' ', h('span', { class: 'del' }, '−' + m.patch.removed), m.patch.file ? h('span', { class: 'mono muted' }, ' ' + m.patch.file.split('/').slice(-2).join('/')) : ''), pre);
+        box.append(h('div', { class: 'code-diffstat' }, h('span', { class: 'add' }, '+' + m.patch.added), ' ', h('span', { class: 'del' }, '−' + m.patch.removed), m.patch.file ? h('span', { class: 'mono muted' }, ' ' + rel(m.patch.file)) : ''), pre);
       } else box.append(h('pre', { class: 'code-pre' + (m.isError ? ' err' : '') }, m.text.length > 3000 ? m.text.slice(0, 3000) + '\n…' : m.text || '(no output)'));
       const rp = pictureRow(picturePaths(m.text.slice(0, 4000))); if (rp) box.append(rp);
       const notes = [m.interrupted && 'Interrupted', (m.text.length > 3000 || m.truncated) && `Output shortened (${kfmt(m.truncated || m.text.length)} characters in all) — the terminal view has the rest`].filter(Boolean);

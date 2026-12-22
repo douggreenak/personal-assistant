@@ -1,0 +1,55 @@
+// Dev demo of the Code tab: a throw-away server with a stand-in Claude and a rich seeded conversation (thinking, tools, diffs, pictures, tables, code).
+// Usage: node e2e/demo.mjs [port] [host]   — prints the URL and password, and keeps running until stopped.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID, randomBytes } from 'node:crypto';
+const root = new URL('../../', import.meta.url).pathname; const dir = mkdtempSync(join(tmpdir(), 'demo-'));
+const port = Number(process.argv[2] || 8099), host = process.argv[3] || '127.0.0.1'; const base = `http://127.0.0.1:${port}`;
+const PW = process.env.DEMO_PASSWORD || 'demo-' + randomBytes(4).toString('hex'), TOK = 't'.repeat(32);
+const srv = spawn('node', ['src/main.ts'], { cwd: root, env: { PATH: process.env.PATH, PORT: String(port), HOST: host, ASSISTANT_DATA: dir, ASSISTANT_TOKEN: TOK, INGEST_TOKEN: 'i'.repeat(32), WEB_PASSWORD: PW, CLAUDE_BIN: '/bin/false', CODE_ROOT: join(dir, 'projects'), CODE_CLAUDE_BIN: join(root, 'test/fixtures/code/fake-claude.mjs'), CODE_TMUX_SOCKET: 'demo' + port, CLAUDE_CONFIG_DIR: join(dir, 'cfg'), TZ_NAME: 'America/Anchorage' }, stdio: 'ignore' });
+process.on('exit', () => srv.kill()); process.on('SIGINT', () => process.exit(0)); process.on('SIGTERM', () => process.exit(0));
+for (let i = 0; i < 60; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* */ } await new Promise((r) => setTimeout(r, 250)); }
+const api = async (p, body, m = 'POST') => (await fetch(base + p, { method: m, headers: { authorization: 'Bearer ' + TOK, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const p = (await api('/code/projects', { folder: 'billing-api', create: true })).project; const m2 = (await api('/code/projects', { folder: 'marketing-site', create: true })).project;
+const s = (await api(`/code/projects/${p.id}/sessions`, { title: 'Fix flaky invoice rounding test' })).session; await wait(3500);
+await api(`/code/projects/${m2.id}/sessions`, { title: 'Landing page hero' });
+// a real picture inside the project, and a rich transcript for the session
+const projDir = join(dir, 'projects', 'billing-api'); mkdirSync(projDir, { recursive: true });
+const { chromium } = await import('playwright-core'); const br = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium-browser', args: ['--no-sandbox'] }); const pg = await br.newPage();
+const png = Buffer.from((await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 560; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 900, 560); g.addColorStop(0, '#d97757'); g.addColorStop(1, '#3d3929'); x.fillStyle = g; x.fillRect(0, 0, 900, 560); x.fillStyle = '#fff'; x.font = '40px sans-serif'; x.fillText('Invoice #4821 — total $1,204.50', 60, 280); return c.toDataURL('image/png').split(',')[1]; })), 'base64'); await br.close();
+writeFileSync(join(projDir, 'invoice-preview.png'), png);
+const tdir = join(dir, 'cfg', 'projects', projDir.replace(/[^a-zA-Z0-9]/g, '-')); mkdirSync(tdir, { recursive: true }); const file = join(tdir, s.id + '.jsonl');
+const t0 = Date.now() - 20 * 60000; let n = 0; const ts = () => new Date(t0 + (n++) * 23000).toISOString(); const MODEL = 'claude-sonnet-4-5';
+const rec = (e) => appendFileSync(file, JSON.stringify({ sessionId: s.id, cwd: projDir, gitBranch: 'fix/invoice-rounding', version: '2.1.332', timestamp: ts(), uuid: randomUUID(), ...e }) + '\n');
+const user = (text) => rec({ type: 'user', message: { role: 'user', content: text } });
+const asst = (content, usage = { input_tokens: 120, output_tokens: 340, cache_read_input_tokens: 18000, cache_creation_input_tokens: 900 }) => rec({ type: 'assistant', message: { id: 'msg_' + randomUUID().slice(0, 8), model: MODEL, role: 'assistant', content, usage } });
+const result = (id, content, extra = {}, isError = false) => rec({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] }, ...extra });
+const tid = () => 'toolu_' + randomUUID().slice(0, 10);
+user('The `invoice_totals` test is flaky on CI — sometimes it fails by one cent. Can you find out why and fix it?');
+const g = tid(), r1 = tid(), r2 = tid(), tw = tid();
+asst([{ type: 'thinking', thinking: 'A one-cent flake usually means floating point sums or inconsistent rounding. Let me look at how totals are computed and whether the test compares floats.', signature: 'x' }, { type: 'text', text: "I'll start by finding where invoice totals are computed and how the test checks them." }, { type: 'tool_use', id: g, name: 'Grep', input: { pattern: 'invoice_totals|def total', path: 'src' } }]);
+result(g, 'src/billing/totals.py:12:def total(lines):\ntests/test_totals.py:8:def test_invoice_totals():', { toolUseResult: { numFiles: 2, durationMs: 1400 } });
+asst([{ type: 'tool_use', id: r1, name: 'Read', input: { file_path: join(projDir, 'src/billing/totals.py') } }]);
+result(r1, '     1\tfrom decimal import Decimal\n     2\t\n    12\tdef total(lines):\n    13\t    return round(sum(l.qty * l.price for l in lines), 2)\n', { toolUseResult: { file: { filePath: 'src/billing/totals.py', startLine: 1, numLines: 40, totalLines: 40 } } });
+asst([{ type: 'tool_use', id: r2, name: 'Read', input: { file_path: join(projDir, 'invoice-preview.png') } }]);
+result(r2, '[image]', {});
+asst([{ type: 'text', text: "Found it. `total()` sums **floats** and then rounds once, so `0.1 + 0.2`-style errors leak in depending on line order (which differs between CI shards). Here's the failing invoice for reference — the total comes out to `$1,204.49` or `$1,204.50` depending on order:\n\n" + join(projDir, 'invoice-preview.png') }, { type: 'tool_use', id: tw, name: 'TodoWrite', input: { todos: [{ content: 'Switch totals to Decimal', status: 'completed', activeForm: 'Switching' }, { content: 'Round each line to cents', status: 'in_progress', activeForm: 'Rounding' }, { content: 'Add regression test with shuffled lines', status: 'pending', activeForm: 'Adding test' }] } }]);
+result(tw, 'Todos have been modified successfully.');
+const ed = tid();
+asst([{ type: 'tool_use', id: ed, name: 'Edit', input: { file_path: join(projDir, 'src/billing/totals.py'), old_string: 'def total(lines):\n    return round(sum(l.qty * l.price for l in lines), 2)', new_string: 'def total(lines):\n    cents = Decimal("0.01")\n    return sum((Decimal(str(l.qty)) * Decimal(str(l.price))).quantize(cents) for l in lines)' } }]);
+result(ed, 'The file src/billing/totals.py has been updated successfully.', { toolUseResult: { filePath: join(projDir, 'src/billing/totals.py'), structuredPatch: [{ oldStart: 10, oldLines: 4, newStart: 10, newLines: 5, lines: [' ', ' def total(lines):', '-    return round(sum(l.qty * l.price for l in lines), 2)', '+    cents = Decimal("0.01")', '+    return sum((Decimal(str(l.qty)) * Decimal(str(l.price))).quantize(cents) for l in lines)', ' '] }] } });
+const bs = tid(), bf = tid();
+asst([{ type: 'text', text: 'Now let me run the tests, several times with shuffled order.' }, { type: 'tool_use', id: bs, name: 'Bash', input: { command: 'pytest tests/test_totals.py -q -p no:randomly --count=50', description: 'Run the totals tests 50 times' } }]);
+result(bs, '..................................................                       [100%]\n50 passed in 2.31s', { toolUseResult: { stdout: '50 passed', stderr: '', interrupted: false } });
+asst([{ type: 'tool_use', id: bf, name: 'Bash', input: { command: 'pytest tests/test_money.py -q', description: 'Run the money tests' } }]);
+result(bf, 'FAILED tests/test_money.py::test_refund_rounding - AssertionError: assert Decimal(\'9.99\') == 9.99\n1 failed, 12 passed in 0.41s', { toolUseResult: { stdout: '', stderr: '', returnCodeInterpretation: 'exit code 1' } }, true);
+asst([{ type: 'text', text: "## Root cause\n\n`total()` summed floats and rounded **once at the end**. Float error depends on summation order, and CI shards run lines in different orders — hence the one-cent flake.\n\n## What I changed\n\n- `src/billing/totals.py` now uses `Decimal` and quantizes **each line** to cents before summing\n- The new tests shuffle line order 50 times\n\n| Check | Before | After |\n| --- | --- | --- |\n| `test_invoice_totals` (50 runs) | 41 pass, 9 fail | **50 pass** |\n| `test_money` | 13 pass | 12 pass, 1 fail |\n\nOne unrelated-looking failure appeared in `test_refund_rounding`: it compares a `Decimal` to a float literal. Want me to fix that too?\n\n```python\ndef test_refund_rounding():\n    assert refund(Decimal('9.99')) == Decimal('9.99')  # was: == 9.99\n```\n\nNote the `.quantize()` call is what makes the result stable." }], { input_tokens: 200, output_tokens: 520, cache_read_input_tokens: 24000, cache_creation_input_tokens: 0 });
+rec({ type: 'system', subtype: 'turn_duration', durationMs: 94000 });
+user('yes, fix that too and add the regression test');
+asst([{ type: 'thinking', thinking: 'The refund helper returns Decimal now, so the assertion needs a Decimal on the right. I will update the test and add a shuffled-lines regression test.', signature: 'x' }, { type: 'text', text: 'On it — updating the refund test first.' }]);
+console.log(JSON.stringify({ url: `http://${host === '0.0.0.0' ? '192.168.1.95' : host}:${port}/`, password: PW, session: s.id, project: p.id, dir }));
+writeFileSync(join(process.env.DEMO_OUT || tmpdir(), 'demo-info.json'), JSON.stringify({ base, password: PW, token: TOK, session: s.id, project: p.id, dir }));
+await new Promise(() => {});
