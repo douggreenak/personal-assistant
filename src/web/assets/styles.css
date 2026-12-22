@@ -842,6 +842,130 @@ body.code-page button, body.code-page md-icon-button, body.code-page md-text-but
 .code-kh { margin: 8px 0 4px; } .code-details .code-chips { display: flex; flex-wrap: wrap; gap: 6px; } .code-files { max-height: 160px; overflow: auto; }
 .code-refpics { justify-content: flex-start; margin: 4px 0 8px; }
 
+/* ======================================================================================================
+   Code tab in the look of the Claude app: warm paper, serif replies, one terracotta accent, quiet cards.
+   Everything is scoped to body.code-page (and the dialogs it opens), so no other page changes.
+   ====================================================================================================== */
+body.code-page .code-layout, body.code-page md-dialog, body.code-page .code-lightbox, body.code-page .toasts, body.code-page md-menu {
+  --cc-serif: 'Anthropic Serif', 'Tiempos Text', ui-serif, Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  --md-sys-color-surface: #FAF9F5; --md-sys-color-background: #FAF9F5; --md-sys-color-on-surface: #141413; --md-sys-color-on-background: #141413;
+  --md-sys-color-on-surface-variant: #6E6D66; --md-sys-color-surface-variant: #EFEDE4; --md-sys-color-outline: #B9B6A8; --md-sys-color-outline-variant: #E4E1D6;
+  --md-sys-color-primary: #C6613F; --md-sys-color-on-primary: #FFFFFF; --md-sys-color-primary-container: #F3DED3; --md-sys-color-on-primary-container: #6E2F18;
+  --md-sys-color-secondary: #6E6D66; --md-sys-color-on-secondary: #FFFFFF; --md-sys-color-secondary-container: #EBE8DD; --md-sys-color-on-secondary-container: #141413;
+  --md-sys-color-tertiary: #C6613F; --md-sys-color-on-tertiary: #FFFFFF; --md-sys-color-tertiary-container: #F3DED3; --md-sys-color-on-tertiary-container: #6E2F18;
+  --md-sys-color-surface-container-lowest: #FFFFFF; --md-sys-color-surface-container-low: #F5F4ED; --md-sys-color-surface-container: #F0EEE6;
+  --md-sys-color-surface-container-high: #EBE8DE; --md-sys-color-surface-container-highest: #E6E3D8; --md-sys-color-surface-bright: #FFFFFF; --md-sys-color-surface-dim: #E6E3D8;
+  --md-sys-color-error: #B3392F; --md-sys-color-on-error: #FFFFFF; --md-sys-color-error-container: #F7E1DD; --md-sys-color-on-error-container: #5C1A14;
+  --md-sys-color-inverse-surface: #30302E; --md-sys-color-inverse-on-surface: #FAF9F5; --md-sys-color-surface-tint: #C6613F;
+  --cc-card: #FFFFFF; --cc-shadow: 0 1px 2px rgba(20,20,19,.05), 0 4px 20px rgba(20,20,19,.06);
+}
+html[data-theme=dark] body.code-page .code-layout, html[data-theme=dark] body.code-page md-dialog, html[data-theme=dark] body.code-page .code-lightbox, html[data-theme=dark] body.code-page .toasts, html[data-theme=dark] body.code-page md-menu {
+  --md-sys-color-surface: #262624; --md-sys-color-background: #262624; --md-sys-color-on-surface: #FAF9F5; --md-sys-color-on-background: #FAF9F5;
+  --md-sys-color-on-surface-variant: #A9A79E; --md-sys-color-surface-variant: #3A3935; --md-sys-color-outline: #6A6860; --md-sys-color-outline-variant: #3F3E3A;
+  --md-sys-color-primary: #D97757; --md-sys-color-on-primary: #FFFFFF; --md-sys-color-primary-container: #4D2C20; --md-sys-color-on-primary-container: #F5CDBB;
+  --md-sys-color-secondary: #A9A79E; --md-sys-color-on-secondary: #1F1E1D; --md-sys-color-secondary-container: #3A3935; --md-sys-color-on-secondary-container: #FAF9F5;
+  --md-sys-color-tertiary: #D97757; --md-sys-color-on-tertiary: #FFFFFF; --md-sys-color-tertiary-container: #4D2C20; --md-sys-color-on-tertiary-container: #F5CDBB;
+  --md-sys-color-surface-container-lowest: #1F1E1D; --md-sys-color-surface-container-low: #2B2A28; --md-sys-color-surface-container: #30302E;
+  --md-sys-color-surface-container-high: #383735; --md-sys-color-surface-container-highest: #42413E; --md-sys-color-surface-bright: #42413E; --md-sys-color-surface-dim: #1F1E1D;
+  --md-sys-color-error: #F08A7E; --md-sys-color-on-error: #3A0F0A; --md-sys-color-error-container: #5A2A25; --md-sys-color-on-error-container: #FADAD5;
+  --md-sys-color-inverse-surface: #FAF9F5; --md-sys-color-inverse-on-surface: #262624;
+  --cc-card: #30302E; --cc-shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 20px rgba(0,0,0,.25);
+}
+body.code-page .code-layout { background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); gap: 0; border-left: 1px solid var(--md-sys-color-outline-variant); border-radius: 0; }
+body.code-page .code-layout *::selection { background: color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent); }
+
+/* sidebar */
+body.code-page .code-side { background: var(--md-sys-color-surface-container-low); border-radius: 0; border-right: 1px solid var(--md-sys-color-outline-variant); padding: 10px 8px; }
+body.code-page .code-side-top md-filled-tonal-button, body.code-page .code-side-top md-filled-button { --md-filled-tonal-button-container-color: transparent; --md-filled-tonal-button-label-text-color: var(--md-sys-color-primary); --md-filled-tonal-button-icon-color: var(--md-sys-color-primary); --md-filled-tonal-button-container-height: 40px; --md-filled-tonal-button-container-shape: 10px; --btn-r: 10px; width: 100%; --md-filled-tonal-button-hover-state-layer-color: var(--md-sys-color-primary); }
+body.code-page .code-side-top md-filled-tonal-button { border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent); border-radius: 10px; }
+body.code-page .code-proj { border-radius: 8px; margin-top: 12px; } body.code-page .code-proj.sel { background: none; }
+body.code-page .code-proj-name { font: 600 .72rem var(--font); letter-spacing: .06em; color: var(--md-sys-color-on-surface-variant); }
+body.code-page .code-srow { border-radius: 8px; padding: 8px 10px; font-size: .92rem; } body.code-page .code-srow:hover { background: var(--md-sys-color-surface-container); }
+body.code-page .code-srow.sel { background: var(--md-sys-color-surface-container-highest); font-weight: 500; }
+body.code-page .code-addproj { border-radius: 8px; color: var(--md-sys-color-on-surface-variant); font-weight: 500; } body.code-page .code-addproj:hover { background: var(--md-sys-color-surface-container); }
+body.code-page .code-side-foot button { border-radius: 8px; font-weight: 500; font-size: .85rem; } body.code-page .code-side-foot button:hover, body.code-page .code-side-foot button.sel { background: var(--md-sys-color-surface-container); }
+body.code-page .sdot.on { background: #5E9E6E; } body.code-page .sdot.work { background: var(--md-sys-color-primary); }
+
+/* header: title on the left, controls quiet on the right, a hairline underneath */
+body.code-page .code-main { background: var(--md-sys-color-surface); padding: 0 clamp(12px, 3vw, 32px); gap: 0; }
+body.code-page .code-session-head { border-bottom: 1px solid var(--md-sys-color-outline-variant); padding: 10px 0; margin: 0 calc(-1 * clamp(12px, 3vw, 32px)); padding-inline: clamp(12px, 3vw, 32px); background: var(--md-sys-color-surface); }
+body.code-page .code-title { font: 500 1rem var(--font); letter-spacing: 0; }
+body.code-page .code-meta { font-size: .78rem; }
+body.code-page .code-session-head md-outlined-button, body.code-page .code-session-head md-filled-tonal-button, body.code-page .code-session-head md-text-button { --md-outlined-button-container-height: 34px; --md-outlined-button-container-shape: 8px; --md-outlined-button-outline-color: var(--md-sys-color-outline-variant); --md-outlined-button-label-text-color: var(--md-sys-color-on-surface-variant); --md-outlined-button-icon-color: var(--md-sys-color-on-surface-variant); --btn-r: 8px; }
+body.code-page .seg { background: var(--md-sys-color-surface-container); border-radius: 8px; padding: 2px; border: 1px solid var(--md-sys-color-outline-variant); }
+body.code-page .seg button { border-radius: 6px; font-weight: 500; } body.code-page .seg button[aria-pressed=true] { background: var(--md-sys-color-surface-container-lowest); color: var(--md-sys-color-on-surface); box-shadow: 0 1px 2px rgba(20,20,19,.12); }
+html[data-theme=dark] body.code-page .seg button[aria-pressed=true] { background: var(--md-sys-color-surface-container-highest); }
+body.code-page .tag.code-state { background: transparent; border: 1px solid var(--md-sys-color-outline-variant); font-weight: 500; }
+
+/* conversation: a centred reading column; your messages in a soft box, Claude's replies as serif text on the page */
+body.code-page .code-main > .code-chat, body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick, body.code-page .code-main > .code-stopped { max-width: 768px; }
+body.code-page .code-msgs { gap: 18px; padding: 24px 2px 28px; }
+body.code-page .code-msgs .bubble.me { align-self: flex-start; background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface); border-radius: 12px; max-width: 100%; padding: 10px 16px; font-size: .98rem; line-height: 1.55; margin-top: 6px; }
+body.code-page .code-msgs .bubble.me.cmd { border-radius: 8px; padding: 4px 10px; background: var(--md-sys-color-surface-container-high); font-size: .85rem; }
+body.code-page .code-msgs .bubble.bot { font-family: var(--cc-serif); font-size: 1.04rem; line-height: 1.7; letter-spacing: .005em; color: var(--md-sys-color-on-surface); padding: 0; margin-top: 0; }
+body.code-page .code-msgs .bubble.bot :is(h1, h2, h3, h4) { font-family: var(--cc-serif); font-weight: 600; line-height: 1.3; margin: 1.2em 0 .4em; } body.code-page .code-msgs .bubble.bot h1 { font-size: 1.4rem; } body.code-page .code-msgs .bubble.bot h2 { font-size: 1.2rem; } body.code-page .code-msgs .bubble.bot h3 { font-size: 1.08rem; }
+body.code-page .code-msgs .bubble.bot :is(p, ul, ol) { margin: 0 0 .9em; } body.code-page .code-msgs .bubble.bot li { margin: .25em 0; }
+body.code-page .code-msgs .bubble.bot a { color: var(--md-sys-color-primary); text-underline-offset: 2px; }
+body.code-page .code-msgs .bubble.bot blockquote { margin: .8em 0; padding: 0 0 0 14px; border-left: 3px solid var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface-variant); }
+body.code-page .code-msgs .bubble.bot :not(pre) > code { font: .86em ui-monospace, 'SF Mono', Menlo, monospace; background: var(--md-sys-color-surface-container); border: 1px solid var(--md-sys-color-outline-variant); border-radius: 6px; padding: .1em .38em; color: #B04A2A; }
+html[data-theme=dark] body.code-page .code-msgs .bubble.bot :not(pre) > code { color: #E8A48C; }
+body.code-page .code-msgs .bubble.bot pre { background: var(--md-sys-color-surface-container-lowest); border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px; font-size: .84rem; line-height: 1.55; }
+html[data-theme=dark] body.code-page .code-msgs .bubble.bot pre { background: #1F1E1D; }
+body.code-page .code-msgs .bubble.bot table { border-collapse: collapse; font-family: var(--font); font-size: .9rem; } body.code-page .code-msgs .bubble.bot :is(th, td) { border: 1px solid var(--md-sys-color-outline-variant); padding: 6px 10px; } body.code-page .code-msgs .bubble.bot th { background: var(--md-sys-color-surface-container); }
+body.code-page .code-user.queued { border: 1px dashed var(--md-sys-color-outline); background: transparent; }
+
+/* tool calls and thinking: quiet, collapsed rows */
+body.code-page .code-tool { background: transparent; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px; padding: 6px 12px; font-size: .84rem; }
+body.code-page .code-tool:hover { background: var(--md-sys-color-surface-container-low); } body.code-page .code-tool[open] { background: var(--md-sys-color-surface-container-low); }
+body.code-page .code-tool summary b { font-weight: 500; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .82rem; }
+body.code-page .code-tool.error { outline: none; border-color: var(--md-sys-color-error); }
+body.code-page .code-dot { width: 7px; height: 7px; border-radius: 50%; background: #5E9E6E; align-self: center; display: inline-block; } body.code-page .code-tool.pending .code-dot { background: var(--md-sys-color-primary); animation: pulse 1.2s infinite; } body.code-page .code-tool.error .code-dot { background: var(--md-sys-color-error); }
+body.code-page .code-think { color: var(--md-sys-color-on-surface-variant); } body.code-page .code-think summary { font-style: normal; font-size: .84rem; }
+body.code-page .code-pre { background: var(--md-sys-color-surface-container); border: 1px solid var(--md-sys-color-outline-variant); }
+body.code-page .code-pre .add { color: #2F7D4F; } html[data-theme=dark] body.code-page .code-pre .add { color: #7CC595; }
+body.code-page .code-note { font-size: .78rem; } body.code-page .code-compact { color: var(--md-sys-color-on-surface-variant); }
+
+/* working indicator: Claude's spark */
+body.code-page .code-working { padding: 4px 2px 10px; font-family: var(--cc-serif); font-style: italic; } body.code-page .code-working .spark { color: var(--md-sys-color-primary); font-style: normal; }
+
+/* composer: one tall rounded card with a soft shadow, terracotta send button */
+body.code-page .code-composer { background: var(--cc-card); border: 1px solid var(--md-sys-color-outline-variant); border-radius: 20px; box-shadow: var(--cc-shadow); padding: 14px 14px 10px 18px; margin-bottom: 14px; transition: border-color .15s, box-shadow .15s; }
+body.code-page .code-composer:focus-within { border-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, var(--md-sys-color-outline-variant)); box-shadow: var(--cc-shadow), 0 0 0 3px color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent); }
+body.code-page .code-composer textarea { font: 400 1rem/1.55 var(--cc-serif); }
+body.code-page .code-composer textarea::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: .8; }
+body.code-page .code-composer md-filled-icon-button, body.code-page .code-tools md-filled-icon-button { --md-filled-icon-button-container-color: var(--md-sys-color-primary); --md-filled-icon-button-icon-color: #fff; --md-filled-icon-button-container-shape: 10px; --md-filled-icon-button-container-width: 34px; --md-filled-icon-button-container-height: 34px; }
+body.code-page .code-composer md-filled-tonal-icon-button, body.code-page .code-composer md-icon-button { --md-icon-button-icon-color: var(--md-sys-color-on-surface-variant); }
+body.code-page .code-pill { border-radius: 8px; font-weight: 500; background: none; } body.code-page .code-pill:hover { background: var(--md-sys-color-surface-container); }
+body.code-page .code-quick { gap: 6px; margin-top: 4px; margin-bottom: 8px; }
+body.code-page .code-quick md-assist-chip { --md-assist-chip-container-shape: 8px; --md-assist-chip-outline-color: var(--md-sys-color-outline-variant); --md-assist-chip-label-text-color: var(--md-sys-color-on-surface-variant); --md-assist-chip-container-height: 30px; --md-assist-chip-label-text-size: .8rem; --md-assist-chip-label-text-weight: 500; }
+body.code-page .code-jump { background: var(--cc-card); border: 1px solid var(--md-sys-color-outline-variant); box-shadow: var(--cc-shadow); color: var(--md-sys-color-on-surface); }
+
+/* permission questions and dialogs */
+body.code-page .code-perm, body.code-page .code-dialog, body.code-page .code-stopped { background: var(--cc-card); color: var(--md-sys-color-on-surface); border: 1px solid var(--md-sys-color-outline-variant); border-left: 3px solid var(--md-sys-color-primary); border-radius: 12px; box-shadow: var(--cc-shadow); }
+body.code-page .code-perm-btns md-filled-button { --md-filled-button-container-color: var(--md-sys-color-primary); --md-filled-button-container-shape: 8px; --btn-r: 8px; }
+body.code-page .code-perm-btns md-outlined-button, body.code-page .code-perm-btns md-text-button { --md-outlined-button-container-shape: 8px; --btn-r: 8px; --md-outlined-button-outline-color: var(--md-sys-color-outline-variant); }
+body.code-page md-dialog { --md-dialog-container-color: var(--cc-card); --md-dialog-container-shape: 16px; --md-dialog-headline-font: var(--cc-serif); --md-dialog-headline-size: 1.3rem; }
+body.code-page md-dialog md-filled-button { --md-filled-button-container-shape: 8px; --btn-r: 8px; }
+body.code-page .code-lightbox { font-family: var(--font); }
+
+/* project / usage / server pages inside the tab */
+body.code-page .code-main .card { background: var(--cc-card); border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px; box-shadow: none; }
+body.code-page .code-main h1, body.code-page .code-main h2 { font-family: var(--cc-serif); font-weight: 500; }
+body.code-page .code-main md-filled-button { --md-filled-button-container-shape: 8px; --btn-r: 8px; --md-filled-button-container-height: 40px; }
+body.code-page .code-main md-outlined-button { --md-outlined-button-container-shape: 8px; --btn-r: 8px; --md-outlined-button-container-height: 40px; --md-outlined-button-outline-color: var(--md-sys-color-outline-variant); }
+/* header without the card, quiet controls */
+body.code-page .code-main > .card.code-session-head { background: var(--md-sys-color-surface); border: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); border-radius: 0; box-shadow: none; }
+body.code-page .code-head-right { gap: 4px; }
+body.code-page .code-head-right md-outlined-button { --md-outlined-button-outline-width: 0; --md-outlined-button-container-height: 34px; --md-outlined-button-leading-space: 10px; --md-outlined-button-trailing-space: 10px; --md-outlined-button-label-text-weight: 500; }
+body.code-page .code-head-right md-outlined-button:hover { background: var(--md-sys-color-surface-container); border-radius: 8px; }
+body.code-page .code-head-right md-filled-tonal-icon-button, body.code-page .code-head-right md-icon-button { --md-filled-tonal-icon-button-container-color: transparent; --md-filled-tonal-icon-button-container-shape: 8px; --md-icon-button-state-layer-shape: 8px; }
+body.code-page .code-srow:focus-visible, body.code-page .code-proj-name:focus-visible { outline: 2px solid color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent); outline-offset: -2px; }
+body.code-page .code-srow.sel:focus-visible { outline: 0; }
+body.code-page .code-side-top md-filled-tonal-button:focus-within { outline: none; }
+body.code-page .code-srow:focus-visible, body.code-page .code-proj-name:focus-visible { outline: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent); }
+body.code-page .code-srow.sel:focus-visible, body.code-page .code-proj.sel .code-proj-name:focus-visible { box-shadow: none; }
+body.code-page .code-side .sel, body.code-page .code-side button:focus-visible { outline: 0 !important; }
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)

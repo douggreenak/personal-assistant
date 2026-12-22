@@ -280,7 +280,7 @@ export default async function code(view) {
     const attachBtn = h('md-icon-button', { 'aria-label': 'Attach files', title: 'Attach files (or paste / drop them)', onclick: () => fin.click() }, icon('attach_file'));
     const dropHost = () => composer; setTimeout(() => { composer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) { e.preventDefault(); composer.classList.add('drop'); } }); composer.addEventListener('dragleave', () => composer.classList.remove('drop')); composer.addEventListener('drop', (e) => { composer.classList.remove('drop'); if (e.dataTransfer?.files?.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } }); });
     const pics = { button: attachBtn, strip, input: fin };
-    const sendBtn = h('md-filled-icon-button', { 'aria-label': 'Send', onclick: () => send() }, icon('send'));
+    const sendBtn = h('md-filled-icon-button', { 'aria-label': 'Send', onclick: () => send() }, icon('arrow_upward'));
     const stopBtn = h('md-filled-tonal-icon-button', { 'aria-label': 'Stop Claude', title: 'Stop what Claude is doing (Esc)', hidden: true, onclick: async () => { await guarded(() => api(`${base}/${ext ? 'keys' : 'interrupt'}`, { method: 'POST', body: ext ? { keys: ['Escape'] } : {} })); poll(); } }, icon('stop'));
     const startBtn = h('md-filled-button', { onclick: async () => { await guarded(() => api(`/code/sessions/${sid}/start`, { method: 'POST', body: {} }), 'Starting…'); poll(); } }, icon('play_arrow'), 'Start session');
     let cmds = []; const cmdBox = h('div', { class: 'code-cmds', role: 'listbox', 'aria-label': 'Commands', hidden: true });
