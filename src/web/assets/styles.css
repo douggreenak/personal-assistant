@@ -1138,6 +1138,10 @@ body.code-page .code-tools md-filled-tonal-icon-button { --md-filled-tonal-icon-
   body.code-page .code-quick { padding-inline: 4px; }
 }
 
+/* center the conversation column on wide screens (an older rule zeroed the side margins) */
+body.code-page .code-main > .code-chat, body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick, body.code-page .code-main > .code-stopped, body.code-page .code-main > .code-cmds { width: 100%; margin-inline: auto; box-sizing: border-box; }
+@media (max-width: 900px) { body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick, body.code-page .code-main > .code-cmds { width: auto; margin-inline: 4px; } body.code-page .code-main > .code-chat, body.code-page .code-main > .code-stopped { margin-inline: 0; } }
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)
