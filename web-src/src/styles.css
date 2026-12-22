@@ -1148,3 +1148,69 @@ body.code-page .code-main > .code-chat, body.code-page .code-main > .code-compos
   body.code-page .code-chat > .code-msgs-wrap > .code-msgs { padding-inline: max(24px, calc((100% - 760px) / 2)); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent) transparent; }
   body.code-page .code-chat > div:not(.code-msgs-wrap) { width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
 }
+
+/* ================= fourth pass: matched against the real Claude desktop app (user screenshot) =================
+   neutral grey dark palette, small sans replies, slim one-line composer with the model line underneath, hairline header, 280px sidebar */
+html[data-theme=dark] body.code-page .code-layout, html[data-theme=dark] body.code-page md-dialog, html[data-theme=dark] body.code-page .code-lightbox, html[data-theme=dark] body.code-page .toasts, html[data-theme=dark] body.code-page md-menu {
+  --md-sys-color-surface: #181818; --md-sys-color-background: #181818; --md-sys-color-on-surface: #ECECEC; --md-sys-color-on-background: #ECECEC;
+  --md-sys-color-on-surface-variant: #9B9B9B; --md-sys-color-surface-variant: #2A2A2A; --md-sys-color-outline: #5C5C5C; --md-sys-color-outline-variant: #343434;
+  --md-sys-color-surface-container-lowest: #131313; --md-sys-color-surface-container-low: #252525; --md-sys-color-surface-container: #2A2A2A;
+  --md-sys-color-surface-container-high: #303030; --md-sys-color-surface-container-highest: #3A3A3A; --md-sys-color-surface-bright: #3A3A3A; --md-sys-color-surface-dim: #131313;
+  --md-sys-color-secondary-container: #303030; --md-sys-color-inverse-on-surface: #181818; --md-sys-color-inverse-surface: #ECECEC;
+  --cc-card: #2A2A2A; --cc-shadow: none;
+}
+html[data-theme=dark] body.code-page { background: #181818; }
+html[data-theme=dark] body.code-page .code-msgs .bubble.bot pre { background: #121212; }
+html[data-theme=dark] body.code-page .code-msgs .bubble.bot :not(pre) > code { color: #ECECEC; background: #282828; }
+
+/* replies: small sans, like the app */
+body.code-page .code-msgs .bubble.bot { font-family: var(--font); font-size: .9375rem; line-height: 1.55; max-width: 700px; }
+body.code-page .code-msgs .bubble.bot p { margin: 0 0 .7em; }
+body.code-page .code-msgs .bubble.bot ol, body.code-page .code-msgs .bubble.bot ul { margin: .2em 0 .8em; padding-left: 1.7em; }
+body.code-page .code-msgs .bubble.bot li { margin: .3em 0; padding-left: .2em; }
+body.code-page .code-msgs .bubble.bot li::marker { color: var(--md-sys-color-on-surface-variant); }
+body.code-page .code-msgs .bubble.bot strong { font-weight: 650; }
+body.code-page .code-msgs .bubble.bot h1, body.code-page .code-msgs .bubble.bot h2, body.code-page .code-msgs .bubble.bot h3, body.code-page .code-msgs .bubble.bot h4 { font-family: var(--font); font-weight: 650; margin: 1.1em 0 .45em; }
+body.code-page .code-msgs .bubble.bot h1 { font-size: 1.3rem; } body.code-page .code-msgs .bubble.bot h2 { font-size: 1.12rem; } body.code-page .code-msgs .bubble.bot h3, body.code-page .code-msgs .bubble.bot h4 { font-size: 1rem; }
+body.code-page .code-msgs .bubble.bot :not(pre) > code { font-size: .8125rem; padding: .08em .4em; border-radius: 5px; }
+body.code-page .code-msgs .bubble.me { font-size: .9375rem; line-height: 1.5; padding: 9px 15px; border-radius: 12px; background: var(--md-sys-color-surface-container-low); }
+html[data-theme=light] body.code-page .code-msgs .bubble.me { background: #F0EEE6; }
+body.code-page .code-working { font-family: var(--font); font-style: normal; font-size: .875rem; }
+body.code-page .code-tool summary, body.code-page .code-think summary, body.code-page .code-tool > summary { font-size: .8125rem; }
+body.code-page .code-tool summary code, body.code-page .code-tool .code-tsum { font-family: var(--font); font-size: .8125rem; }
+
+/* header: hairline underneath, like the app */
+@media (min-width: 901px) {
+  body.code-page .code-main > .code-head, body.code-page .code-main > header { border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 8px; margin-bottom: 0; }
+  body.code-page .code-layout { grid-template-columns: 280px minmax(0, 1fr); }
+  body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick { max-width: 768px; }
+  body.code-page .code-chat > .code-msgs-wrap > .code-msgs { padding-inline: max(24px, calc((100% - 732px) / 2)); }
+  body.code-page .code-chat > div:not(.code-msgs-wrap) { max-width: 732px; }
+}
+
+/* sidebar */
+body.code-page .code-side { background: var(--md-sys-color-surface-container-low); border-right: 1px solid var(--md-sys-color-outline-variant); }
+body.code-page .code-side-top md-filled-tonal-button { --md-filled-tonal-button-container-color: transparent; --md-filled-tonal-button-icon-color: var(--md-sys-color-on-surface); font-weight: 400; font-size: .875rem; --md-filled-tonal-button-container-height: 34px; }
+body.code-page .code-side-top md-filled-tonal-button .ic { background: none; color: var(--md-sys-color-on-surface); width: 20px; height: 20px; padding: 0; }
+body.code-page .code-side-list .row, body.code-page .code-side-list button { font-size: .875rem; }
+
+/* composer: slim one line  [ + | message | stop | send ], model + hint underneath */
+body.code-page .code-composer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 6px; padding: 7px 9px 7px 7px; border-radius: 16px; border: 1px solid var(--md-sys-color-outline-variant); background: var(--cc-card); box-shadow: none; position: relative; margin-bottom: 38px; }
+html[data-theme=dark] body.code-page .code-composer { border-color: #3B3B3B; box-shadow: none; }
+body.code-page .code-composer > .code-files, body.code-page .code-composer > .pics { grid-column: 1 / -1; grid-row: 1; }
+body.code-page .code-composer > textarea { grid-column: 2; grid-row: 2; font: 400 .9375rem/1.5 var(--font); padding: 8px 4px; min-height: 22px; background: none; border: 0; outline: 0; }
+body.code-page .code-composer .code-tools { display: contents; }
+body.code-page .code-composer .code-tools > :first-child { grid-column: 1; grid-row: 2; }
+body.code-page .code-composer .code-tools > .grow { display: none; }
+body.code-page .code-composer .code-tools > md-filled-tonal-icon-button { grid-column: 3; grid-row: 2; }
+body.code-page .code-composer .code-tools > md-filled-icon-button { grid-column: 4; grid-row: 2; --md-filled-icon-button-container-width: 34px; --md-filled-icon-button-container-height: 34px; --md-filled-icon-button-icon-size: 20px; --md-filled-icon-button-container-shape: 9px; }
+body.code-page .code-composer .code-tools > .code-pill { position: absolute; right: 6px; top: calc(100% + 10px); margin: 0 !important; background: none; border: 0; padding: 0; color: var(--md-sys-color-on-surface); font-size: .8125rem; max-width: 70%; }
+body.code-page .code-composer .code-tools > .code-hint { position: absolute; left: 8px; top: calc(100% + 10px); font-size: .75rem; color: var(--md-sys-color-on-surface-variant); }
+@media (pointer: coarse) { body.code-page .code-composer .code-tools > .code-hint { display: none; } }
+@media (min-width: 901px) { body.code-page .code-session-head { border-bottom: 1px solid var(--md-sys-color-outline-variant) !important; border-radius: 0 !important; padding-bottom: 10px; margin-bottom: 0; } }
+body.code-page .code-msgs .bubble.bot pre, body.code-page .code-msgs .bubble.bot pre code { font-size: .8125rem; line-height: 1.55; }
+body.code-page .code-side-top { display: flex; justify-content: flex-start; padding-left: 6px; }
+body.code-page .code-side-top md-filled-tonal-button { width: 100%; }
+body.code-page .code-main > .code-quick { padding-left: 10px; }
+@media (min-width: 901px) { body.code-page .code-main > .card.code-session-head { border: 0 !important; border-bottom: 1px solid var(--md-sys-color-outline-variant) !important; } }
+body.code-page .code-msgs .bubble.me.queued, body.code-page .code-msgs .bubble.me.queued * { font-size: .9375rem; line-height: 1.5; }
