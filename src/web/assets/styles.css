@@ -1049,6 +1049,77 @@ body.code-page .code-composer textarea { font-size: 1.1rem; }
 body.code-page .code-working { font-size: 1rem; }
 body.code-page .code-title, body.code-page .code-main > .card h2.title-m { font-family: var(--font); }
 
+/* ======== third pass: matched against a real claude.ai screenshot ======== */
+/* header: no card, no rule — a quiet title and small grey icons */
+body.code-page .code-main > .card.code-session-head, body.code-page .code-session-head { border: 0 !important; background: transparent !important; padding-block: 10px; }
+body.code-page .code-title { font: 500 .98rem var(--font); }
+body.code-page .code-meta { font-size: .76rem; opacity: .85; }
+body.code-page .seg { background: transparent; border: 0; padding: 0; gap: 2px; } body.code-page .seg button { border-radius: 8px; color: var(--md-sys-color-on-surface-variant); } body.code-page .seg button[aria-pressed=true] { background: var(--md-sys-color-surface-container); box-shadow: none; color: var(--md-sys-color-on-surface); }
+html[data-theme=dark] body.code-page .seg button[aria-pressed=true] { background: var(--md-sys-color-surface-container-high); }
+body.code-page .code-head-right md-outlined-button, body.code-page .code-only { color: var(--md-sys-color-on-surface-variant); --md-outlined-button-icon-color: var(--md-sys-color-on-surface-variant); }
+
+/* the conversation column: ~760px, generous air */
+body.code-page .code-main > .code-chat, body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick, body.code-page .code-main > .code-stopped, body.code-page .code-main > .code-cmds { max-width: 760px; }
+body.code-page .code-msgs { gap: 22px; padding: 36px 2px 36px; }
+
+/* you: a small soft bubble on the right, in the UI sans */
+body.code-page .code-msgs .bubble.me { align-self: flex-end; max-width: 78%; background: var(--md-sys-color-surface-container); border-radius: 14px; padding: 10px 16px; font: 400 1rem/1.5 var(--font); margin: 0; box-shadow: 0 0 0 .5px color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent); }
+body.code-page .code-msgs .bubble.me.cmd { border-radius: 10px; padding: 4px 12px; }
+
+/* Claude: serif on the page, 18px / 1.5 */
+body.code-page .code-msgs .bubble.bot { font-size: 1.2rem; line-height: 1.5; padding: 0; margin: 0; }
+body.code-page .code-msgs .bubble.bot :is(p, ul, ol) { margin: 0 0 .75em; } body.code-page .code-msgs .bubble.bot li { margin: .2em 0; }
+body.code-page .code-msgs .bubble.bot :is(h1, h2, h3, h4) { font-family: var(--cc-serif); font-weight: 600; margin: 1.1em 0 .35em; } body.code-page .code-msgs .bubble.bot h2 { font-size: 1.25rem; } body.code-page .code-msgs .bubble.bot h3 { font-size: 1.1rem; }
+body.code-page .code-msgs .bubble.bot :not(pre) > code { color: var(--md-sys-color-on-surface); background: var(--md-sys-color-surface-container); border: 1px solid var(--md-sys-color-outline-variant); font-size: .78em; padding: .08em .4em; border-radius: 7px; }
+html[data-theme=dark] body.code-page .code-msgs .bubble.bot :not(pre) > code { color: var(--md-sys-color-on-surface); }
+body.code-page .code-msgs .bubble.bot a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+body.code-page .code-msgs .bubble.bot table { font-size: .9rem; } 
+body.code-page .code-copy-msg { opacity: .55; bottom: -30px; } body.code-page .code-msgs .bubble.bot:has(.code-copy-msg) { margin-bottom: 26px; }
+
+/* tool calls and thinking: plain grey text rows with a chevron, like "Searched the web ›" */
+body.code-page .code-tool, body.code-page .code-tool:hover, body.code-page .code-tool[open] { background: none; border: 0; padding: 0; border-radius: 0; font-size: .875rem; }
+body.code-page .code-tool summary, body.code-page .code-think summary { display: flex; align-items: center; gap: 6px; min-height: 24px; color: var(--md-sys-color-on-surface-variant); font: 400 .875rem var(--font); font-style: normal; list-style: none; cursor: pointer; flex-wrap: nowrap; }
+body.code-page .code-tool summary::-webkit-details-marker, body.code-page .code-think summary::-webkit-details-marker { display: none; }
+body.code-page .code-tool summary:hover, body.code-page .code-think summary:hover { color: var(--md-sys-color-on-surface); }
+body.code-page .code-tool summary .code-dot { display: none; }
+body.code-page .code-tool summary b { font: 500 .875rem var(--font); }
+body.code-page .code-tool summary .code-tsum { flex: 0 1 auto; font: .8rem ui-monospace, 'SF Mono', Menlo, monospace; color: var(--md-sys-color-on-surface-variant); }
+body.code-page .code-tool summary .ic { display: none; }
+body.code-page .code-tool summary::after, body.code-page .code-think summary::after { content: ''; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg); margin-left: 2px; flex: none; transition: transform .15s; }
+body.code-page .code-tool[open] > summary::after, body.code-page .code-think[open] > summary::after { transform: rotate(135deg); }
+body.code-page .code-tool > :not(summary), body.code-page .code-think > :not(summary) { margin-left: 3px; padding-left: 14px; border-left: 2px solid var(--md-sys-color-outline-variant); }
+body.code-page .code-tool.pending summary b::after { content: '…'; }
+body.code-page .code-tool.error summary b { color: var(--md-sys-color-error); } body.code-page .code-tool.error { border: 0; }
+body.code-page .code-tool .code-tmeta { margin-left: 4px; }
+body.code-page .code-think > div { font-family: var(--cc-serif); font-size: 1rem; line-height: 1.5; padding-top: 4px; }
+
+/* Claude's spark while it works */
+body.code-page .code-working { padding: 0 0 6px; font-style: normal; font-family: var(--font); font-size: .85rem; gap: 8px; }
+body.code-page .code-working .spark { font-size: 0; width: 30px; height: 30px; flex: none; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23D97757' stroke-width='2.1' stroke-linecap='round'%3E%3Cpath d='M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5M5.3 5.3l3.5 3.5M15.2 15.2l3.5 3.5M18.7 5.3l-3.5 3.5M8.8 15.2l-3.5 3.5'/%3E%3C/svg%3E"); animation: code-spin 4s linear infinite; }
+
+/* composer: a white rounded card, soft shadow, "+" on the left, model on the right */
+body.code-page .code-composer { border-radius: 24px; border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent); box-shadow: 0 2px 12px rgba(20, 20, 19, .06), 0 0 0 .5px rgba(20, 20, 19, .04); padding: 16px 14px 10px 20px; margin-bottom: 10px; }
+html[data-theme=dark] body.code-page .code-composer { box-shadow: 0 2px 14px rgba(0, 0, 0, .3); }
+body.code-page .code-composer:focus-within { border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 18%, transparent); box-shadow: 0 4px 20px rgba(20, 20, 19, .08); }
+body.code-page .code-composer textarea { font: 400 1.05rem/1.5 var(--font); }
+body.code-page .code-composer textarea::placeholder { color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 85%, transparent); }
+body.code-page .code-pill { border: 0; background: none; color: var(--md-sys-color-on-surface-variant); font-weight: 400; font-size: .88rem; padding: 6px 8px; border-radius: 8px; }
+body.code-page .code-composer md-icon-button { --md-icon-button-icon-size: 22px; }
+body.code-page .code-tools md-filled-icon-button { --md-filled-icon-button-container-shape: 10px; }
+
+/* the Interrupt / Cycle mode / Commands chips: quiet text */
+body.code-page .code-quick { gap: 2px; margin: 0 0 6px; } body.code-page .code-quick md-assist-chip { --md-assist-chip-outline-width: 0; --md-assist-chip-container-color: transparent; --md-assist-chip-label-text-color: var(--md-sys-color-on-surface-variant); --md-assist-chip-container-height: 28px; --md-assist-chip-label-text-size: .78rem; --md-assist-chip-container-shape: 8px; }
+
+/* sidebar: Claude's expanded sidebar — a "+ New session" row, plain rows, soft selected state */
+body.code-page .code-side { background: var(--md-sys-color-surface-container-low); border-right: 1px solid var(--md-sys-color-outline-variant); }
+body.code-page .code-side-top md-filled-tonal-button { border: 0 !important; width: auto; --md-filled-tonal-button-label-text-color: var(--md-sys-color-on-surface); --md-filled-tonal-button-icon-color: #fff; --md-filled-tonal-button-container-height: 38px; --md-filled-tonal-button-leading-space: 8px; justify-content: flex-start; }
+body.code-page .code-side-top md-filled-tonal-button::part(button) { justify-content: flex-start; }
+body.code-page .code-srow { font-size: .9rem; } body.code-page .code-srow.sel { background: var(--md-sys-color-surface-container-high); font-weight: 400; }
+body.code-page .code-proj-name { font: 400 .78rem var(--font); color: var(--md-sys-color-on-surface-variant); }
+body.code-page .code-side-top md-filled-tonal-button .ic { background: var(--md-sys-color-primary); color: #fff; border-radius: 50%; width: 24px; height: 24px; padding: 4px; box-sizing: border-box; }
+body.code-page .code-side-top md-filled-tonal-button { --md-filled-tonal-button-hover-state-layer-color: var(--md-sys-color-on-surface); font-weight: 500; }
+body.code-page .code-main h2.code-title { font-family: var(--font); font-weight: 500; }
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)
