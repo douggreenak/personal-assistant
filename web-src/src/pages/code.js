@@ -367,7 +367,14 @@ export default async function code(view) {
     // Messages change height after they are placed (images, content-visibility estimates, expanding tools): keep the bottom pinned while following.
     { const pin = () => { if (stick && view === 'chat' && !chatPane.hidden) msgs.scrollTop = msgs.scrollHeight; }; const ro = new ResizeObserver(pin); ro.observe(msgs); for (const c of msgs.children) ro.observe(c);
       new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) ro.observe(n); pin(); }).observe(msgs, { childList: true }); }
-    { let raf = 0; msgs.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; stick = near(); jump.hidden = stick; }); }, { passive: true }); }
+    // Follow the bottom only while the reader is AT the bottom. Any upward intent (wheel, touch drag, keys, or a scrollTop that went down) lets go at once, so a poll or resize can never drag you back; only reaching the real bottom (or Jump to latest) re-attaches.
+    { let lastTop = msgs.scrollTop, touchY = 0; const atEnd = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 6;
+      const release = () => { stick = false; jump.hidden = atEnd(); };
+      msgs.addEventListener('wheel', (e) => { if (e.deltaY < 0) release(); }, { passive: true });
+      msgs.addEventListener('touchstart', (e) => { touchY = e.touches[0]?.clientY ?? 0; }, { passive: true });
+      msgs.addEventListener('touchmove', (e) => { const y = e.touches[0]?.clientY ?? 0; if (y > touchY + 2) release(); touchY = y; }, { passive: true });
+      msgs.addEventListener('keydown', (e) => { if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) release(); });
+      msgs.addEventListener('scroll', () => { const t = msgs.scrollTop; if (t < lastTop - 2 && !atEnd()) stick = false; else if (atEnd()) stick = true; lastTop = t; jump.hidden = stick; }, { passive: true }); }
     const projPath = (p.path || '').replace(/\/$/, '');
     const rel = (f) => (projPath && String(f).startsWith(projPath + '/') ? String(f).slice(projPath.length + 1) : String(f));
     const fileOf = (i) => rel(String(i.file_path || i.path || i.notebook_path || ''));
