@@ -19,6 +19,7 @@ writeFileSync('src/icons.generated.js', `export default ${JSON.stringify(icons)}
 const out = '../src/web/assets';
 rmSync(out, { recursive: true, force: true }); mkdirSync(out + '/fonts', { recursive: true });
 copyFileSync('node_modules/@fontsource-variable/roboto-flex/files/roboto-flex-latin-full-normal.woff2', out + '/fonts/roboto-flex.woff2');
+for (const [from, to] of [['newsreader/files/newsreader-latin-opsz-normal.woff2', 'newsreader.woff2'], ['newsreader/files/newsreader-latin-opsz-italic.woff2', 'newsreader-italic.woff2'], ['instrument-sans/files/instrument-sans-latin-wght-normal.woff2', 'instrument-sans.woff2']]) copyFileSync('node_modules/@fontsource-variable/' + from, out + '/fonts/' + to);   // Code tab: closest free matches to Claude's serif and sans
 await build({ entryPoints: { app: 'src/main.js' }, bundle: true, minify: true, format: 'esm', target: 'es2022', outdir: out, legalComments: 'none' });
 for (const f of readdirSync('public')) copyFileSync('public/' + f, out + '/' + f);   // PWA: manifest, service worker, phone icons
 writeFileSync(out + '/styles.css', readFileSync('src/styles.css', 'utf8') + '\n' + readFileSync('node_modules/@xterm/xterm/css/xterm.css', 'utf8')); copyFileSync('icon.svg', out + '/icon.svg');
