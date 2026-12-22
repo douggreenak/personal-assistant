@@ -1214,3 +1214,11 @@ body.code-page .code-side-top md-filled-tonal-button { width: 100%; }
 body.code-page .code-main > .code-quick { padding-left: 10px; }
 @media (min-width: 901px) { body.code-page .code-main > .card.code-session-head { border: 0 !important; border-bottom: 1px solid var(--md-sys-color-outline-variant) !important; } }
 body.code-page .code-msgs .bubble.me.queued, body.code-page .code-msgs .bubble.me.queued * { font-size: .9375rem; line-height: 1.5; }
+
+/* a bright wave sweeping across the label of whatever is running right now (a command, a thought, the status line), like Claude */
+@keyframes cc-shimmer { 0% { background-position: 150% 0; } 100% { background-position: -50% 0; } }
+body.code-page .code-tool.pending > summary > b, body.code-page .code-tool.pending > summary .code-tsum, body.code-page .code-think.live > summary, body.code-page .code-working .wlabel {
+  background: linear-gradient(100deg, transparent 38%, var(--md-sys-color-on-surface) 50%, transparent 62%) 150% 0 / 250% 100% no-repeat, linear-gradient(var(--md-sys-color-on-surface-variant), var(--md-sys-color-on-surface-variant));
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; animation: cc-shimmer 1.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { body.code-page .code-tool.pending > summary > b, body.code-page .code-tool.pending > summary .code-tsum, body.code-page .code-think.live > summary, body.code-page .code-working .wlabel { animation: none; background: none; -webkit-text-fill-color: currentColor; color: var(--md-sys-color-on-surface-variant); } }
