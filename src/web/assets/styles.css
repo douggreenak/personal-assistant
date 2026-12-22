@@ -1142,6 +1142,13 @@ body.code-page .code-tools md-filled-tonal-icon-button { --md-filled-tonal-icon-
 body.code-page .code-main > .code-chat, body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick, body.code-page .code-main > .code-stopped, body.code-page .code-main > .code-cmds { width: 100%; margin-inline: auto; box-sizing: border-box; }
 @media (max-width: 900px) { body.code-page .code-main > .code-composer, body.code-page .code-main > .code-quick, body.code-page .code-main > .code-cmds { width: auto; margin-inline: 4px; } body.code-page .code-main > .code-chat, body.code-page .code-main > .code-stopped { margin-inline: 0; } }
 
+/* desktop: the scroll area spans the pane (scrollbar at the pane edge); the text stays a centered ~760px column inside it */
+@media (min-width: 901px) {
+  body.code-page .code-main > .code-chat { max-width: none; }
+  body.code-page .code-chat > .code-msgs-wrap > .code-msgs { padding-inline: max(24px, calc((100% - 760px) / 2)); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent) transparent; }
+  body.code-page .code-chat > div:not(.code-msgs-wrap) { width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
+}
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)
