@@ -36,7 +36,7 @@ struct TerminalView: View {
                 TextField("Type into the terminal", text: $line).plainInput()
                     .padding(.horizontal, 14).padding(.vertical, 10).glassCard(20, interactive: true)
                     .onSubmit { Task { await submit() } }
-                Button { Task { await submit() } } label: { Image(systemName: "return").font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(.circle).glassEffect(.regular.tint(.accentColor).interactive(), in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send line")
+                Button { Task { await submit() } } label: { Image(systemName: "return").font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(.circle).glassEffect(.regular.tint(.brand).interactive(), in: .circle) }.buttonStyle(.plain).accessibilityLabel("Send line")
             }.padding(.horizontal, 10).padding(.bottom, 8)
         }
         .navigationTitle("Terminal").inlineTitle()
@@ -71,15 +71,34 @@ struct SessionUsageSheet: View {
                     row("Estimated cost", String(format: "$%.2f", u.cost))
                     row("Input", compact(u.input)); row("Output", compact(u.output))
                     row("Cache read", compact(u.cacheRead)); row("Cache write", compact(u.cacheWrite))
-                    if let c = u.context { row("Context in use", compact(c) + " tokens") }
-                    if let m = u.model { row("Model", m) }
+                    if let n = u.messages { row("Replies", "\(n)") }
                 }
+                Section("Context") {
+                    if let c = u.context, let p = u.contextPercent {
+                        row("In use", "\(compact(c)) tokens · \(p)%")
+                        ProgressView(value: Double(p), total: 100).tint(p >= 90 ? .red : p >= 70 ? .orange : .brand)
+                    }
+                    if let m = u.meta?.compactions, m > 0 { row("Compactions", "\(m)") }
+                }
+                Section("About") {
+                    if let m = u.model { row("Model", m) }
+                    if let m = u.meta {
+                        if let e = m.effort, !e.isEmpty { row("Effort", e) }
+                        if let b = m.branch, !b.isEmpty { row("Branch", b) }
+                        if let c = m.cwd, !c.isEmpty { row("Folder", c) }
+                        if let v = m.version, !v.isEmpty { row("Claude Code", "v" + v) }
+                        if let s = m.startedAt?.isoDate { row("Started", s.formatted(date: .abbreviated, time: .shortened)) }
+                        if let t = m.turns, t > 0 { row("Turns", "\(t) · \(Duration.seconds(m.workSeconds ?? 0).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2))) of work") }
+                    }
+                }
+                if let t = u.meta?.tools, !t.isEmpty { Section("Tool calls") { ForEach(t.sorted { $0.value > $1.value }, id: \.key) { row($0.key, "\($0.value)") } } }
+                if let f = u.meta?.filesChanged, !f.isEmpty { Section("Files changed") { ForEach(f, id: \.self) { p in Text(p.hasPrefix((u.meta?.cwd ?? "\0") + "/") ? String(p.dropFirst((u.meta?.cwd ?? "").count + 1)) : p).font(.caption.monospaced()) } } }
             } else { ProgressView() }
         }
         .groupedList()
-        .navigationTitle("Usage").inlineTitle()
+        .navigationTitle("Session details").inlineTitle()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
-        .task { await model.loadExtras() }
+        .task { await model.loadUsage() }
     }
-    func row(_ k: String, _ v: String) -> some View { HStack { Text(k); Spacer(); Text(v).foregroundStyle(.secondary).monospacedDigit() } }
+    func row(_ k: String, _ v: String) -> some View { HStack { Text(k); Spacer(); Text(v).multilineTextAlignment(.trailing).textSelection(.enabled).foregroundStyle(.secondary).monospacedDigit() } }
 }

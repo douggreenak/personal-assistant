@@ -22,6 +22,7 @@ struct UsageView: View {
                     }
                 } else if let e = plan?.error { Text(e).font(.footnote).foregroundStyle(.secondary) }
                 else { HStack { ProgressView(); Text("Reading Claude Code's /usage…").font(.footnote).foregroundStyle(.secondary) } }
+                ForEach(plan?.elsewhere ?? [], id: \.self) { e in if let t = elsewhereText(e) { VStack(alignment: .leading, spacing: 2) { Text("\(e.label): used elsewhere").font(.footnote.weight(.semibold)); Text(t).font(.footnote).foregroundStyle(.secondary) } } }
                 Button { Task { await loadPlan(force: true) } } label: { Label("Refresh limits", systemImage: "arrow.clockwise") }.disabled(loadingPlan)
             }
             if let u = usage {
@@ -36,6 +37,9 @@ struct UsageView: View {
                 } header: { Text("Per day") }
                 Section("By project") { ForEach(u.byProject) { g in HStack { Text(g.key); Spacer(); Text(String(format: "$%.2f", g.cost)).monospacedDigit().foregroundStyle(.secondary) } } }
                 Section("By model") { ForEach(u.byModel) { g in HStack { Text(g.key); Spacer(); Text(String(format: "$%.2f", g.cost)).monospacedDigit().foregroundStyle(.secondary) } } }
+                if let m = u.byMachine, m.count > 1 {
+                    Section { ForEach(m) { g in HStack { Text(g.key); Spacer(); Text(String(format: "$%.2f", g.cost)).monospacedDigit().foregroundStyle(.secondary) } } } header: { Text("By machine") } footer: { Text("Other computers report their own Claude Code usage. Plan limits already count every device on your account.") }
+                }
                 Section("Top sessions") { ForEach(u.sessions) { s in VStack(alignment: .leading) { HStack { Text(s.title.isEmpty ? s.project : s.title).lineLimit(1); Spacer(); Text(String(format: "$%.2f", s.cost)).monospacedDigit() }; Text("\(s.project) · \(compact(s.tokens)) tokens").font(.caption).foregroundStyle(.secondary) } } }
             } else { ProgressView() }
         }
@@ -49,11 +53,17 @@ struct UsageView: View {
     func row(_ k: String, _ t: UsageTotals) -> some View {
         HStack { Text(k); Spacer(); VStack(alignment: .trailing) { Text(String(format: "$%.2f", t.cost)).monospacedDigit(); Text("\(compact(t.tokens)) tokens").font(.caption).foregroundStyle(.secondary) } }
     }
-    func loadUsage() async { if let api = app.api { usage = await app.track { try await api.get("/code/usage", ["days": String(days)]) } } }
+    func elsewhereText(_ e: Elsewhere) -> String? {
+        if e.status == "learning" { return "Still learning how this server's usage maps to your plan (\(e.ratios) of \(e.needed) readings)." }
+        guard let pct = e.elsewherePct, let rise = e.rise else { return nil }
+        let since = e.since.map { " since " + Date(timeIntervalSince1970: $0 / 1000).formatted(date: .abbreviated, time: .shortened) } ?? ""
+        return pct >= 1 ? "About \(Int(pct.rounded())) of the \(Int(rise)) points\(since) came from outside this server, roughly " + String(format: "$%.2f", e.elsewhereCost ?? 0) + " at list price. This is an estimate." : "Nothing noticeable from outside this server\(since)."
+    }
+    func loadUsage() async { if let api = app.api, let u: UsageOverview = await app.track({ try await api.get("/code/usage", ["days": String(days)]) }) { usage = u } }
     func loadPlan(force: Bool) async {
         guard let api = app.api else { return }
         loadingPlan = true; defer { loadingPlan = false }
-        plan = await app.track { try await api.get("/code/usage/plan", force ? ["force": "1"] : [:], timeout: 60) }
+        if let p: PlanUsage = await app.track({ try await api.get("/code/usage/plan", force ? ["force": "1"] : [:], timeout: 60) }) { plan = p } else if plan == nil { plan = PlanUsage(error: app.lastError ?? "Couldn't read the plan limits.") }
     }
 }
 
@@ -65,6 +75,7 @@ struct ServerView: View {
     @State private var external: [ExternalSession] = []
     @State private var status: CodeStatus?
     @State private var kill: TmuxSession?
+    @State private var res: Resources?
 
     var body: some View {
         List {
@@ -76,6 +87,7 @@ struct ServerView: View {
                     LabeledContent("Bypass permissions", value: s.allowBypass ? "allowed" : "off")
                 }
             }
+            if let res { ResourcesSection(r: res) }
             Section("Claude sessions started outside the app") {
                 if external.isEmpty { Text("None found").foregroundStyle(.secondary) }
                 ForEach(external) { e in
@@ -95,6 +107,7 @@ struct ServerView: View {
         .navigationTitle("Server").inlineTitle()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await load() }
+        .task { while !Task.isCancelled { if let api = app.api, let r: Resources = await app.track({ try await api.get("/code/resources") }) { res = r }; try? await Task.sleep(for: .seconds(3)) } }
         .refreshable { await load() }
         .confirmationDialog("Stop this tmux session?", isPresented: Binding(get: { kill != nil }, set: { if !$0 { kill = nil } }), titleVisibility: .visible) {
             Button("Stop", role: .destructive) { if let k = kill { Task { await stop(k) } } }
@@ -108,6 +121,27 @@ struct ServerView: View {
     }
     func stop(_ t: TmuxSession) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post("/code/tmux/\(t.name)/kill") }; await load()
+        _ = await app.act("Stopped") { try await api.post("/code/tmux/\(t.name)/kill") }; await load()
+    }
+}
+
+private struct ResourcesSection: View {
+    var r: Resources
+    var body: some View {
+        Section {
+            meter("CPU", r.cpu.percent, "\(Int(r.cpu.percent))% of \(r.cpu.threads) threads")
+            if r.mem.total > 0 { meter("Memory", (r.mem.total - r.mem.available) / r.mem.total * 100, "\(gb(r.mem.total - r.mem.available)) of \(gb(r.mem.total))") }
+            if r.mem.swapTotal > 0 { meter("Swap", (r.mem.swapTotal - r.mem.swapFree) / r.mem.swapTotal * 100, "\(gb(r.mem.swapTotal - r.mem.swapFree)) of \(gb(r.mem.swapTotal))") }
+            ForEach(Array(r.gpus.enumerated()), id: \.offset) { _, g in if let b = g.busy { meter(g.name, b, "\(Int(b))%" + (g.temp.map { " · \(Int($0))°C" } ?? "")) } }
+            ForEach(Array(r.disks.compactMap { $0 }.enumerated()), id: \.offset) { _, d in if d.total > 0 { meter("Disk \(d.path)", (d.total - d.free) / d.total * 100, "\(gb(d.free)) free of \(gb(d.total))") } }
+            if !r.temps.isEmpty { LabeledContent("Temperatures", value: r.temps.map { "\($0.label) \(Int($0.c))°C" }.joined(separator: " · ")) }
+        } header: { Text("Resources") } footer: { if !r.cpu.load.isEmpty { Text("Load " + r.cpu.load.map { String(format: "%.2f", $0) }.joined(separator: " / ")) } }
+    }
+    private func gb(_ n: Double) -> String { let v = n / 1_073_741_824; return String(format: v >= 10 ? "%.0f GB" : "%.1f GB", v) }
+    private func meter(_ label: String, _ percent: Double, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack { Text(label).lineLimit(1); Spacer(); Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
+            ProgressView(value: min(100, max(0, percent)), total: 100).tint(percent >= 90 ? .red : percent >= 70 ? .orange : .green)
+        }.padding(.vertical, 2)
     }
 }

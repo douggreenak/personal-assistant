@@ -22,3 +22,12 @@ targets:
         INFOPLIST_FILE: Config/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
+  AssistantRemoteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [AssistantRemoteUITests]
+    dependencies: [{ target: AssistantRemote }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.assistant.remote.uitests
+        GENERATE_INFOPLIST_FILE: YES

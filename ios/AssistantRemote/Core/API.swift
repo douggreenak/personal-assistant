@@ -80,7 +80,12 @@ struct API: Sendable {
         try await run(request("POST", path, query: [URLQueryItem(name: "name", value: name)], body: data, contentType: mime, timeout: 120))
     }
 
-    func bytes(_ path: String, _ query: [String: String]) async throws -> Data {
-        try await run(request("GET", path, query: query.map { URLQueryItem(name: $0.key, value: $0.value) }, timeout: 60))
+    func bytes(_ path: String, _ query: [String: String] = [:], timeout: TimeInterval = 60) async throws -> Data {
+        try await run(request("GET", path, query: query.map { URLQueryItem(name: $0.key, value: $0.value) }, timeout: timeout))
+    }
+
+    /// Sends a body that isn't JSON made here (a key file, a backup).
+    func postRaw(_ path: String, _ data: Data, contentType: String = "application/octet-stream") async throws -> Data {
+        try await run(request("POST", path, body: data, contentType: contentType, timeout: 120))
     }
 }

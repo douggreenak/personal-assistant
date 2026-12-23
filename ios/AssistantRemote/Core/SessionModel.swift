@@ -9,13 +9,14 @@ final class SessionModel {
     let app: AppModel
 
     var msgs: [ChatMsg] = []
-    var results: [String: (text: String, isError: Bool)] = [:]
+    var results: [String: ToolResult] = [:]
     var live: LiveReply?
     var title = ""
     var error: String?
     var sending = false
     var commands: [SlashCommand] = []
     var usage: SessionUsage?
+    var modes: [String] = ["manual", "acceptEdits", "auto", "plan", "dontAsk"]
     var loadedOlder = false
     private(set) var next = 0
     private(set) var start = 0
@@ -40,12 +41,13 @@ final class SessionModel {
     func beginPolling() {
         guard loop == nil else { return }
         loop = Task { [weak self] in
-            var extras = false
+            var extras = false, usageAt = Date()
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.poll()
                 // Commands and usage wait until the transcript is on screen: the server's first usage scan of a big transcript can take seconds and would hold the transcript up.
                 if !extras && self.loadedFirst { extras = true; Task { await self.loadExtras() } }
+                if extras, Date().timeIntervalSince(usageAt) > 20 { usageAt = Date(); Task { await self.loadUsage() } }
                 let secs = !self.loadedFirst ? 0.3 : (self.state == .working ? 1.2 : 2.5)   // until the first load lands, retry at once
                 try? await Task.sleep(for: .seconds(secs))
             }
@@ -70,7 +72,7 @@ final class SessionModel {
     private func merge(_ new: [ChatMsg]) {
         for m in new {
             switch m {
-            case .result(_, let tid, let text, let isErr): results[tid] = (text, isErr)
+            case .result(_, let r): results[r.toolUseId] = r
             case .title, .mode, .other: break
             default:
                 if let i = msgs.firstIndex(where: { $0.id == m.id }) { msgs[i] = m } else { msgs.append(m) }
@@ -84,7 +86,7 @@ final class SessionModel {
             var older: [ChatMsg] = []
             for m in h.msgs {
                 switch m {
-                case .result(_, let tid, let text, let e): results[tid] = (text, e)
+                case .result(_, let r): results[r.toolUseId] = r
                 case .title, .mode, .other: break
                 default: if !msgs.contains(where: { $0.id == m.id }) { older.append(m) }
                 }
@@ -96,7 +98,14 @@ final class SessionModel {
     func loadExtras() async {
         guard let api = app.api else { return }
         if let c: CommandsReply = await app.track({ try await api.get(prefix + "/commands") }) { commands = c.commands }
-        usage = await app.track({ try await api.get(prefix + "/usage") })
+        // /live only knows titles Claude wrote; a name given by hand comes from the session itself.
+        if title.isEmpty, isManaged, let r: SessionReply = await app.track({ try await api.get(prefix) }) { title = r.session.displayTitle }
+        if let s: CodeStatus = await app.track({ try await api.get("/code/status") }) { modes = s.modes }
+        await loadUsage()
+    }
+    func loadUsage() async {
+        guard let api = app.api else { return }
+        if let u: SessionUsage = await app.track({ try await api.get(prefix + "/usage") }) { usage = u }
     }
 
     // MARK: actions
@@ -104,47 +113,57 @@ final class SessionModel {
         guard let api = app.api, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         sending = true; defer { sending = false }
         do { _ = try await api.post(prefix + "/send", ["text": text]); Haptic.tap(); await poll(); return true }
-        catch { self.error = error.localizedDescription; Haptic.warn(); return false }
+        catch { app.fail(error.localizedDescription); return false }
     }
     func unqueue(index: Int, text: String) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post(prefix + "/unqueue", ["index": index, "text": text]) }
+        _ = await app.act(nil) { try await api.post(prefix + "/unqueue", ["index": index, "text": text]) }
         await poll()
     }
     func keys(_ keys: [String], text: String? = nil) async {
         guard let api = app.api else { return }
         var body: [String: Any] = ["keys": keys]; if let text { body["text"] = text }
-        do { _ = try await api.post(prefix + "/keys", body); Haptic.tap() } catch { self.error = error.localizedDescription }
+        do { _ = try await api.post(prefix + "/keys", body); Haptic.tap() } catch { app.fail(error.localizedDescription) }
         await poll()
+    }
+    /// Picks an option that opens a text box ("Tell Claude what to do differently"), then types the answer into it.
+    func answer(option key: String, text: String) async -> Bool {
+        guard let api = app.api else { return false }
+        do {
+            _ = try await api.post(prefix + "/keys", ["keys": [key]])
+            try await Task.sleep(for: .milliseconds(400))   // let Claude Code open its text row
+            _ = try await api.post(prefix + "/keys", ["text": text.replacingOccurrences(of: "\n", with: " "), "keys": ["Enter"]])
+            Haptic.success(); await poll(); return true
+        } catch { app.fail(error.localizedDescription); await poll(); return false }
     }
     func type(_ text: String) async {
         guard let api = app.api else { return }
-        do { _ = try await api.post(prefix + "/keys", ["text": text, "keys": [String]()]) } catch { self.error = error.localizedDescription }
+        do { _ = try await api.post(prefix + "/keys", ["text": text, "keys": [String]()]) } catch { app.fail(error.localizedDescription) }
     }
     func interrupt() async {
         guard let api = app.api, case .managed = kind else { await keys(["Escape"]); return }
-        _ = await app.track { try await api.post(prefix + "/interrupt") }; Haptic.warn(); await poll()
+        _ = await app.act(nil) { try await api.post(prefix + "/interrupt") }; await poll()
     }
     func control(_ what: String) async {   // start | stop | restart
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post(prefix + "/" + what) }; Haptic.success()
+        _ = await app.act(nil) { try await api.post(prefix + "/" + what) }
         try? await Task.sleep(for: .seconds(1)); await poll()
     }
     func setMode(_ mode: String) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post(prefix + "/mode", ["mode": mode]) }; await poll()
+        _ = await app.act(nil) { try await api.post(prefix + "/mode", ["mode": mode]) }; await poll()
     }
     func setModel(_ model: String) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post(prefix + "/model", ["model": model]) }; await poll()
+        _ = await app.act(nil) { try await api.post(prefix + "/model", ["model": model]) }; await poll()
     }
     func rename(_ t: String) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post(prefix, ["title": t], method: "PATCH") }; title = t
+        if await app.act("Renamed", { try await api.post(prefix, ["title": t], method: "PATCH") }) != nil { title = t }
     }
     func upload(_ data: Data, name: String) async -> String? {
         guard let api = app.api else { return nil }
-        return await app.track { try await api.upload(prefix + "/upload", name: name, data: data) }
+        return await app.act(nil) { try await api.upload(prefix + "/upload", name: name, data: data) }
     }
     func terminal() async -> TermReply? {
         guard let api = app.api else { return nil }

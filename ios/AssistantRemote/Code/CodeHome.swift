@@ -35,20 +35,24 @@ struct CodeHome: View {
         .sheet(item: $newSessionFor) { p in NewSessionSheet(project: p, status: status) { id in selection = id; Task { await load() } } }
         .sheet(isPresented: $showAddProject) { AddProjectSheet { Task { await load() } } }
         .sheet(isPresented: $showUsage) { NavigationStack { UsageView() } }
-        .sheet(isPresented: $showServer) { NavigationStack { ServerView(open: { key in showServer = false; externalKey = key }) } }
+        .sheet(isPresented: $showServer) { NavigationStack { ServerView(open: { key in showServer = false; externalKey = key }) }.notices(app) }
         .sheet(item: Binding(get: { externalKey.map { ExtKey(id: $0) } }, set: { externalKey = $0?.id })) { k in
-            NavigationStack { SessionView(model: SessionModel(kind: .external(k.id), app: app)) }
+            NavigationStack { SessionView(model: SessionModel(kind: .external(k.id), app: app)) }.notices(app)
         }
         .alert("Rename project", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $renameText)
             Button("Save") { if let p = renaming { Task { await rename(p) } } }
             Button("Cancel", role: .cancel) {}
         }
+        .confirmationDialog("Delete this session?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { s in
+            Button("Delete", role: .destructive) { Task { await deleteSession(s) } }
+        } message: { s in Text("“\(s.displayTitle)” stops and leaves the list. The conversation file stays on the server.") }
         .confirmationDialog("Remove this project?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let p = removing { Task { await remove(p) } } }
         } message: { Text("Its sessions stop and leave the list. The folder and conversations stay on the server.") }
     }
     @State private var externalKey: String?
+    @State private var deleting: CodeSession?
     struct ExtKey: Identifiable { var id: String }
 
     var sidebar: some View {
@@ -61,15 +65,16 @@ struct CodeHome: View {
                 Section {
                     ForEach(p.sessions) { s in
                         SessionRowView(session: s).tag(s.id)
-                            .swipeActions { Button("Delete", role: .destructive) { Task { await deleteSession(s) } } }
+                            .swipeActions { Button("Delete") { deleting = s }.tint(.red) }
                     }
                     Button { newSessionFor = p } label: { Label("New session", systemImage: "plus") }
                 } header: {
-                    HStack { Text(p.name); Spacer(); Text(p.rel).font(.caption2).foregroundStyle(.tertiary).textCase(nil) }
-                        .contextMenu {
+                    HStack { Text(p.name); Spacer(); Text(p.rel).font(.caption2).foregroundStyle(.tertiary).textCase(nil)
+                        Menu {
                             Button { renameText = p.name; renaming = p } label: { Label("Rename", systemImage: "pencil") }
                             Button(role: .destructive) { removing = p } label: { Label("Remove project", systemImage: "trash") }
-                        }
+                        } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 32).contentShape(.rect) }.accessibilityLabel("Actions for \(p.name)")
+                    }
                 }
             }
             if loaded && projects.isEmpty {
@@ -95,17 +100,17 @@ struct CodeHome: View {
     }
     func rename(_ p: CodeProject) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.post("/code/projects/\(p.id)", ["name": renameText], method: "PATCH") }; await load()
+        _ = await app.act("Renamed") { try await api.post("/code/projects/\(p.id)", ["name": renameText], method: "PATCH") }; await load()
     }
     func remove(_ p: CodeProject) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.delete("/code/projects/\(p.id)") }
+        _ = await app.act("Removed") { try await api.delete("/code/projects/\(p.id)") }
         if let s = selection, p.sessions.contains(where: { $0.id == s }) { selection = nil }
         await load()
     }
     func deleteSession(_ s: CodeSession) async {
         guard let api = app.api else { return }
-        _ = await app.track { try await api.delete("/code/sessions/\(s.id)") }
+        _ = await app.act("Deleted") { try await api.delete("/code/sessions/\(s.id)") }
         if selection == s.id { selection = nil }
         await load()
     }
@@ -118,7 +123,7 @@ struct SessionRowView: View {
             StateDot(state: session.liveState, size: 11)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.displayTitle).lineLimit(1)
-                Text("\(session.liveState.label) · \(session.model) · \(session.permissionMode.isEmpty ? "default" : session.permissionMode)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("\(session.liveState.label) · \(session.model) · \(modeLabel(session.permissionMode))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
@@ -148,7 +153,7 @@ struct NewSessionSheet: View {
                     Picker("Model", selection: $model) { Text("Sonnet").tag("sonnet"); Text("Opus").tag("opus"); Text("Haiku").tag("haiku") }
                     Picker("Permissions", selection: $mode) {
                         Text("Server default").tag("")
-                        ForEach(status?.modes ?? ["manual", "acceptEdits", "plan"], id: \.self) { Text($0).tag($0) }
+                        ForEach(status?.modes ?? ["manual", "acceptEdits", "plan"], id: \.self) { Text(modeLabel($0)).tag($0) }
                     }
                 }
                 Section("First message (optional)") { TextField("What should Claude do?", text: $prompt, axis: .vertical).lineLimit(3...8) }
