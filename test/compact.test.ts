@@ -31,3 +31,10 @@ test('after /clear the chat follows the new conversation file (derived-from chai
   assert.equal(currentSessionId(cfg, '/home/x/Other', 'a1'), 'c1');
   assert.equal(transcriptPath(cfg, '/home/x/Other', 'a1'), join(dir2, 'c1.jsonl'));
 });
+
+test('a claude run started from inside a session does not take over its chat (via subprocess)', () => {
+  const cfg = mkdtempSync(join(tmpdir(), 'cfg-')), cwd = '/home/x/Sub', dir = join(cfg, 'projects', encodeCwd(cwd)); mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'main.jsonl'), '{}\n');
+  writeFileSync(join(dir, 'usage.jsonl'), '{"type":"derived-from","sessions":[{"type":"claude_code_session","id":"main","via":"subprocess"}]}\n');
+  assert.equal(currentSessionId(cfg, cwd, 'main'), 'main');
+});

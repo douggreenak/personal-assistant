@@ -22,13 +22,14 @@ export const encodeCwd = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, '
 
 // After /clear (and similar) Claude Code carries on in a NEW conversation file whose first lines say which session it came from
 // ({"type":"derived-from","sessions":[{"id":"<old>","via":"clear"}]}). Without following that, the chat stops at the clear while the terminal moves on.
+// via "subprocess" is different: a claude command run from INSIDE the session (claude -p /usage). That is not where the conversation went.
 const parentsOf = new Map<string, string[]>();   // file → the session ids it derives from (cached once the file has real content)
 function derivedFrom(file: string): string[] {
   const hit = parentsOf.get(file); if (hit) return hit;
   let ids: string[] = []; let size = 0;
   try {
     size = statSync(file).size; const fd = openSync(file, 'r');
-    try { const buf = Buffer.alloc(Math.min(size, 16384)); readSync(fd, buf, 0, buf.length, 0); for (const line of buf.toString('utf8').split('\n').slice(0, 12)) { if (!line.includes('"derived-from"')) continue; try { const e = JSON.parse(line); if (e.type === 'derived-from') ids = (e.sessions ?? []).map((x: { id?: string }) => String(x.id ?? '')).filter(Boolean); } catch { /* partial line */ } } } finally { closeSync(fd); }
+    try { const buf = Buffer.alloc(Math.min(size, 16384)); readSync(fd, buf, 0, buf.length, 0); for (const line of buf.toString('utf8').split('\n').slice(0, 12)) { if (!line.includes('"derived-from"')) continue; try { const e = JSON.parse(line); if (e.type === 'derived-from') ids = (e.sessions ?? []).filter((x: { via?: string }) => x.via !== 'subprocess').map((x: { id?: string }) => String(x.id ?? '')).filter(Boolean); } catch { /* partial line */ } } } finally { closeSync(fd); }
   } catch { return []; }
   if (ids.length || size > 16384) parentsOf.set(file, ids);
   return ids;
