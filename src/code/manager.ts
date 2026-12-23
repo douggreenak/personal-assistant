@@ -6,6 +6,7 @@ import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
 import { parseScreen, screenSig, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
+import { estimateElsewhere, type PlanSample } from './elsewhere.ts';
 import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, metaOf, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
 export const PERMISSION_MODES = ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'] as const;
@@ -436,6 +437,22 @@ export async function refreshPlanUsage(ctx: Ctx, busyMs = 60_000, idleMs = 2 * 3
   const age = plan ? Date.now() - plan.at : Infinity; if (age < busyMs - 5000) return;
   if (age >= idleMs || await anySessionWorking(ctx)) await planUsage(ctx, true);
 }
+/** Everything this server's own sessions have spent so far (list-price estimate; other machines' reports are left out). */
+function localCostNow(ctx: Ctx): number {
+  saveAllUsage(ctx);
+  const rows = ctx.db.prepare("SELECT day, model, input, output, cache_read AS cacheRead, cache_write AS cacheWrite, messages FROM code_usage WHERE machine = ''").all() as unknown as UsageRow[];
+  return rows.reduce((a, r) => a + estimateCost(r), 0);
+}
+/** Keeps each plan reading next to the local ledger, so usage from elsewhere can be estimated later (src/code/elsewhere.ts). */
+function recordPlanSample(ctx: Ctx, sections: { label: string; percent: number | null; resets: string }[]): void {
+  const at = Date.now(), cost = localCostNow(ctx); const st = ctx.db.prepare('INSERT OR REPLACE INTO code_plan_samples (at, label, percent, resets, local_cost) VALUES (?,?,?,?,?)');
+  for (const s of sections) if (s.percent != null) st.run(at, s.label, s.percent, s.resets, cost);
+  ctx.db.prepare('DELETE FROM code_plan_samples WHERE at < ?').run(at - 90 * 86400_000);
+}
+export function elsewhereEstimate(ctx: Ctx) {
+  const rows = ctx.db.prepare('SELECT at, label, percent, resets, local_cost AS cost FROM code_plan_samples WHERE at > ? ORDER BY at').all(Date.now() - 60 * 86400_000) as unknown as PlanSample[];
+  return estimateElsewhere(rows);
+}
 export async function planUsage(ctx: Ctx, force = false) {
   if (plan && !force && Date.now() - plan.at < 3 * 3600_000) return { ...plan, cached: true };
   if (!planBusy) planBusy = (async () => {
@@ -448,7 +465,7 @@ export async function planUsage(ctx: Ctx, force = false) {
       if (!ready) throw new Error('Claude Code did not start in time.');
       await t.literal(name, '/usage'); await sleep(250); await t.keys(name, ['Enter']); await sleep(3500);
       const data = parseUsageScreen(await t.capture(name)); for (const sec of data.sections) sec.resets = resetInZone(sec.resets, ctx.cfg.tz); if (!data.sections.length) throw new Error('The usage screen had no limits to show (is this an API-key login?).');
-      plan = { at: Date.now(), data };
+      plan = { at: Date.now(), data }; try { recordPlanSample(ctx, data.sections); } catch (e) { console.error('[usage] plan sample failed', e); }
     } catch (e) { plan = { at: Date.now(), data: null, error: (e as Error).message }; } finally { await t?.kill(name).catch(() => {}); }
   })().finally(() => { planBusy = null; });
   await planBusy; return { ...plan!, cached: false };

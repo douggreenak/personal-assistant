@@ -80,7 +80,7 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if (path === '/code/file' && method === 'GET') { const f = uploadedFile(ctx, query.get('path') ?? ''); h.raw(f.data, f.type); return true; }
     if (path === '/code/usage' && method === 'GET') return ok(C.usageOverview(ctx, Math.min(90, Math.max(1, Number(query.get('days') ?? 14) || 14))));
     if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
-    if (path === '/code/usage/plan' && method === 'GET') return ok(await C.planUsage(ctx, query.get('force') === '1'));
+    if (path === '/code/usage/plan' && method === 'GET') { const r = await C.planUsage(ctx, query.get('force') === '1'); return ok({ ...r, elsewhere: C.elsewhereEstimate(ctx) }); }
     if (path === '/code/external' && method === 'GET') return ok({ sessions: (await X.discover(ctx)).map(({ socket, ...e }) => ({ ...e, socketName: socket.split('/').pop() })) });
     if ((m = /^\/code\/external\/([\w-]+)\/(info|live|history|upload|send|unqueue|keys|screen|term|input|output|commands|usage)$/.exec(path))) {
       const [, key, what] = m;

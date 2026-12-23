@@ -27,3 +27,14 @@ Per session, per day and per model: token counts, message counts, the project fo
 Never message text. Totals only go up on the server, so re-sending or a trimmed conversation never lowers history.
 
 Do not run it on the Assistant's own host: those sessions are already counted and would show twice.
+
+## Without any setup: the estimate
+The Usage page also estimates what came from *outside* the sessions this server runs (other computers, claude.ai chats,
+terminals outside the app), with nothing installed anywhere. Each plan reading is stored beside this server's own running
+cost. When the plan rises while only local sessions were busy, the ratio gives the plan's "percent per dollar"; the part of a
+rise that local cost cannot explain is shown under each plan bar as "from outside the sessions run here".
+
+Limits, so it is not mistaken for a measurement: it needs a few readings where the plan moved while you worked (it says
+"still learning" until then and cannot be backfilled), percentages are whole numbers, cost is list price, and it cannot tell
+*which* device or app. For exact per-machine numbers use the reporter above; the two work together.
+Code: `src/code/elsewhere.ts` (the estimator), `code_plan_samples` (the readings).

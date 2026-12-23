@@ -137,6 +137,9 @@ CREATE INDEX item_files_item ON item_files(item_id);
 `, `
 -- Usage reported by Claude Code on OTHER machines (see src/code/remoteusage.ts): '' = this machine.
 ALTER TABLE code_usage ADD COLUMN machine TEXT NOT NULL DEFAULT '';
+`, `
+-- Plan-limit readings with the local ledger's running cost at that moment, to estimate usage from elsewhere (src/code/elsewhere.ts).
+CREATE TABLE code_plan_samples (at INTEGER NOT NULL, label TEXT NOT NULL, percent INTEGER NOT NULL, resets TEXT NOT NULL, local_cost REAL NOT NULL, PRIMARY KEY (at, label));
 `];
 
 export function openDb(path: string): Db {
