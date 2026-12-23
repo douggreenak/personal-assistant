@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, symlinkSync, existsSync, readFileSync, writeFileSync, copyFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, symlinkSync, existsSync, readFileSync, realpathSync, writeFileSync, copyFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeCtx } from './helpers.ts';
@@ -9,7 +9,8 @@ import * as C from '../src/code/manager.ts';
 
 const FAKE = new URL('./fixtures/code/fake-claude.mjs', import.meta.url).pathname;
 let haveTmux = true; try { execFileSync('tmux', ['-V']); } catch { haveTmux = false; }
-const base = mkdtempSync(join(tmpdir(), 'cc-sess-')); const socket = 'test-' + Math.random().toString(36).slice(2, 8);
+const base = realpathSync(mkdtempSync(join(tmpdir(), 'cc-sess-')));   // (tmux reports real paths; on a Mac the temp folder is behind a link)
+ const socket = 'test-' + Math.random().toString(36).slice(2, 8);
 const root = join(base, 'root'); mkdirSync(root);
 const { ctx } = makeCtx([], { env: { ASSISTANT_DATA: join(base, 'data'), CODE_ROOT: root, CODE_CLAUDE_BIN: FAKE, CODE_TMUX_SOCKET: socket, CLAUDE_CONFIG_DIR: join(base, 'cfg'), CODE_MAX_SESSIONS: '2', CODE_ALLOW_BYPASS: '0' } });
 after(() => { try { execFileSync('tmux', ['-L', socket, 'kill-server']); } catch { /* none running */ } });

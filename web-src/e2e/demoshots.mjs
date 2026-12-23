@@ -1,10 +1,10 @@
 // Screenshots every part of the Code tab from a running demo (see demo.mjs). SHOTS=<dir> [DEMO_INFO=<file>] [MODE=dark]
-import { chromium } from 'playwright-core';
+import { launch } from './browser.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 const info = JSON.parse(readFileSync(process.env.DEMO_INFO, 'utf8')); const out = process.env.SHOTS; mkdirSync(out, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const dark = process.env.MODE === 'dark';
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium-browser', args: ['--no-sandbox'] });
+const browser = await launch();
 for (const [tag, w, h] of (process.env.SIZES === 'd' ? [['d', 1440, 900]] : process.env.SIZES === 'm' ? [['m', 390, 844]] : [['d', 1440, 900], ['m', 390, 844]])) {
   const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: tag === 'm' ? 2 : 1 })).newPage();
   if (dark) await page.addInitScript(() => localStorage.setItem('ui_mode', 'dark'));

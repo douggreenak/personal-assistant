@@ -3,7 +3,7 @@
 Node **24+** (built-in SQLite, native TypeScript). No build step, no runtime dependencies.
 ```bash
 npm install            # dev only: typescript + @types/node
-npm test               # node:test — 25 tests, in-memory SQLite, no network, no model
+npm test               # node:test — in-memory SQLite, no network, no model
 npm run typecheck      # tsc --noEmit
 npm start              # needs ASSISTANT_TOKEN (see docs/configuration.md)
 ```
@@ -45,10 +45,13 @@ Mirror `src/backends/ticketing.ts` (a small `fetch` client taking an injectable 
 
 ## Web UI tests
 - `npm test` includes `test/webui.test.ts`: static serving, password login, settings, inbox, items, connectors, admin endpoints (no model calls).
-- `npm run e2e` drives the real UI in Chromium against a throwaway assistant (temp data dir; the model binary is stubbed out). Needs `cd web-src && npm install` and a Chromium, e.g. `CHROMIUM=/usr/bin/chromium npm run e2e`.
-- `CHROMIUM=… node web-src/e2e/regress.mjs` checks in a real browser that fixed UI bugs stay fixed (lost typing, pages drawing over each other, dead buttons, missing icons). About half a minute.
+- The browser suites drive the real UI against throwaway assistants (temp data dir; the model is stubbed out, Claude Code is a stand-in). They need `cd web-src && npm install` and Chrome or Chromium, which is found by itself; set `CHROMIUM=<path>` for another one.
+  - `npm run e2e` goes through every page. `E2E_ONLY='code tab' npm run e2e:serial` runs just the matching steps.
+  - `node web-src/e2e/code.mjs` is the Code tab: Claude Code's look, keys, menus and questions.
+  - `node web-src/e2e/regress.mjs` keeps fixed bugs fixed: lost typing, pages drawing over each other, dead buttons, missing icons, pink or purple.
+- Success is silent in this UI (only errors pop up), so a test checks what changed on the page or on the server, not a "Saved" message.
 
 ## Running the tests fast
-`npm run test:all` runs the unit tests (one process per file, all cores) and the browser test (three parts, each with its own throwaway server and browser) at the same time — under a minute instead of two and a half. `npm test` is unit tests only; `npm run e2e` is the parallel browser test; `npm run e2e:serial` runs it in one piece (`E2E_GROUP=a|b|c` runs one part).
+`npm run test:all` runs the unit tests (one process per file, all cores) and the three browser suites at the same time, in about a minute. `npm test` is unit tests only; `npm run e2e` is the page suite in three parallel parts (`E2E_GROUP=a|b|c npm run e2e:serial` runs one).
 
-`npm run test:layout` is the screen-size test (about 3 minutes, so it is not part of `test:all`): it opens every page, dialog and menu in a real browser at 12 screen sizes (320 px phones to 2560 px desktops, plus a landscape phone) in light and dark, scrolled and not, and measures where things actually are — sideways scrolling, controls hidden under the top or bottom bar, dialogs taller than the screen, a chat box you cannot reach, a stuck page after a dialog closes. Run it after any CSS or layout change. `LAYOUT_WORKERS=n` sets how many run at once.
+`npm run test:layout` is the screen-size test (about 2 minutes, so it is not part of `test:all`): it opens every page (an item's own page too), dialog and menu in a real browser at 12 screen sizes (320 px phones to 2560 px desktops, plus a landscape phone) in light and dark, scrolled and not, and measures where things actually are — sideways scrolling, controls hidden under the top or bottom bar, dialogs taller than the screen, a chat box you cannot reach, a stuck page after a dialog closes. Run it after any CSS or layout change. `LAYOUT_WORKERS=n` sets how many run at once.

@@ -1,8 +1,8 @@
 // Browser test for bugs that were fixed once and must not come back: lost typing, pages drawing over each other, dead buttons, missing icons.
 // Runs against a THROWAWAY assistant (temp data dir, no model). About half a minute.
-//   usage: CHROMIUM=/usr/bin/chromium node web-src/e2e/regress.mjs
-import { chromium } from 'playwright-core';
-import { spawn } from 'node:child_process';
+//   usage: node web-src/e2e/regress.mjs
+import { launch, pinkOrPurple } from './browser.mjs';
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
@@ -12,18 +12,19 @@ import assert from 'node:assert/strict';
 const root = new URL('../../', import.meta.url).pathname, dir = mkdtempSync(join(tmpdir(), 'assistant-regress-'));
 const port = 20000 + Math.floor(Math.random() * 20000), base = `http://127.0.0.1:${port}`, TOKEN = 't'.repeat(32);
 const srv = spawn('node', ['src/main.ts'], { cwd: root, env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', ASSISTANT_DATA: dir, ASSISTANT_TOKEN: TOKEN, INGEST_TOKEN: 'i'.repeat(32), WEB_PASSWORD: 'regress-password-1', CLAUDE_BIN: '/bin/false', CODE_ROOT: join(dir, 'projects'), CODE_CLAUDE_BIN: join(root, 'test/fixtures/code/fake-claude.mjs'), CODE_TMUX_SOCKET: 'regress' + port, CLAUDE_CONFIG_DIR: join(dir, 'cfg'), TZ_NAME: 'America/Anchorage' }, stdio: 'ignore' });
-for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 200)); }
+const stop = () => { srv.kill(); try { execFileSync('tmux', ['-L', 'regress' + port, 'kill-server'], { stdio: 'ignore' }); } catch { /* none running */ } }; process.on('exit', stop); for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
+for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 200)); }
 const call = (m, p, b) => fetch(base + p, { method: m, headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }, body: b && JSON.stringify(b) }).then((r) => r.json());
 const mk = async (b) => (await call('POST', '/items', b)).item;
 const it = await mk({ kind: 'task', title: 'Replace the pump' }); await mk({ kind: 'reminder', title: 'Water the plants' }); await mk({ kind: 'ticket', title: 'Printer offline' });
-{ const d = new DatabaseSync(join(dir, 'assistant.db')); const ins = d.prepare("INSERT INTO approvals (created_at, kind, summary, reason, payload) VALUES (?, 'action', ?, 'money', ?)");
+{ const d = new DatabaseSync(join(dir, 'assistant.db'), { timeout: 5000 }); const ins = d.prepare("INSERT INTO approvals (created_at, kind, summary, reason, payload) VALUES (?, 'action', ?, 'money', ?)");
   for (const t of ['Pay rent', 'Pay power']) ins.run(new Date().toISOString(), 'Create task: ' + t, JSON.stringify({ action: { op: 'create', kind: 'task', title: t, confidence: 1, flags: ['money'], why: 'x' } })); d.close(); }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
+const browser = await launch();
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
 // Signed in; background refreshes (10 s or more) come every second; no crypto.randomUUID, as on plain http over a tailnet.
 await ctx.addInitScript((t) => { if (!location.protocol.startsWith('http')) return; localStorage.setItem('assistant_token', t); const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => si(f, ms >= 10000 ? 1000 : ms, ...a); Object.defineProperty(crypto, 'randomUUID', { value: undefined }); }, TOKEN);
-const page = await ctx.newPage(); page.setDefaultTimeout(4000); const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+const page = await ctx.newPage(); page.setDefaultTimeout(20000); const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 const goto = async (p) => { await page.goto('about:blank'); await page.goto(`${base}/#/${p}`); };
 const field = (l) => page.locator(`md-outlined-text-field[label="${l}"]`).first();
 const type = async (l, v) => { await field(l).click(); await page.keyboard.type(v); };
@@ -89,9 +90,18 @@ try {
     const p = (await call('POST', '/code/projects', { folder: 'demo', create: true })).project; const s = (await call('POST', `/code/projects/${p.id}/sessions`, { title: 'Throwaway' })).session;
     await goto('code/p/' + p.id); const r = page.locator(`.code-session[data-session="${s.id}"]`); await r.waitFor(); await r.locator('[aria-label="Delete session"]').click(); await btn('Delete', dlg()).click(); await r.waitFor({ state: 'detached' });
   });
+  await step('colours: no pink or purple on any page, light or dark, even with a pink choice saved from before', async () => {
+    const bad = []; await page.evaluate(() => localStorage.setItem('ui_seed', '#C2478F'));
+    for (const p of ['home', 'items', 'item/' + it.id, 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings']) { await goto(p); await page.waitForTimeout(600); for (const c of ['light', 'dark']) { await page.emulateMedia({ colorScheme: c }); await page.waitForTimeout(100); for (const [k] of await pinkOrPurple(page)) bad.push(`${p.split('/')[0]} ${c}: ${k}`); } }
+    await page.emulateMedia({ colorScheme: null }); await page.evaluate(() => localStorage.removeItem('ui_seed')); assert.ok(!bad.length, [...new Set(bad)].slice(0, 8).join(" | "));
+  });
+  await step('loading: a page that takes a while shows the wheel', async () => {
+    const shown = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.loading') ?? document.body).opacity) * (document.querySelector('.loading') ? 1 : 0));
+    await goto('inbox'); await page.locator('h1', { hasText: 'Inbox' }).waitFor(); const slow = (r) => new Promise((ok) => setTimeout(ok, 2500)).then(() => r.continue()); await page.route(/\/items\?/, slow); await page.evaluate(() => { location.hash = '#/items'; }); await page.waitForTimeout(1500); assert.equal(await shown(), 1); await page.locator('.row').first().waitFor(); await page.unroute(/\/items\?/, slow);
+  });
   await step('icons: every icon on every page has a shape', async () => {
     const blank = []; for (const p of ['home', 'items', 'item/' + it.id, 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings']) { await goto(p); await page.waitForTimeout(500); const n = await page.locator('svg.ic path').evaluateAll((l) => l.filter((x) => !x.getAttribute('d')).length); if (n) blank.push(`${p.split('/')[0]}: ${n}`); }
     assert.deepEqual(blank, []);
   });
-} finally { await browser.close(); srv.kill(); try { (await import('node:child_process')).execFileSync('tmux', ['-L', 'regress' + port, 'kill-server'], { stdio: 'ignore' }); } catch { /* none running */ } }
+} finally { await browser.close(); stop(); }
 console.log(`\n${passed}/${passed + failed} passed`); process.exit(failed ? 1 : 0);

@@ -16,7 +16,7 @@ test('terminal input: what a keyboard sends becomes tmux literals and key names,
 test('terminal: typing reaches a real pane, the snapshot shows it with the cursor and size', { skip: !haveTmux }, async () => {
   const t = makeTmux('tmux', 'pa-term-test'); const name = 'term-test';
   try {
-    await t.start(name, '/tmp', ['bash', '--norc', '--noprofile']);
+    await t.start(name, '/tmp', process.platform === 'darwin' ? ['zsh', '-f'] : ['bash', '--norc', '--noprofile']);   // (a Mac's own bash is from 2007 and has no paste mode)
     await deliverRaw(t, name, 'echo hello-$((20+22))\r');
     let snap = await t.snapshot(name); for (let i = 0; i < 20 && !/hello-42\n/.test(snap.text); i++) { await new Promise((r) => setTimeout(r, 100)); snap = await t.snapshot(name); }
     assert.match(snap.text, /hello-42\n/); assert.equal(snap.cols, 140); assert.equal(snap.rows, 45); assert.ok(snap.cursorY >= 2);

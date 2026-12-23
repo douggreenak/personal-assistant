@@ -1,11 +1,11 @@
 // A real-phone-like view (touch + mobile emulation, dark) of a working session with a queued message. DEMO_INFO, SHOTS, MODE
-import { chromium } from 'playwright-core';
+import { launch } from './browser.mjs';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 const info = JSON.parse(readFileSync(process.env.DEMO_INFO, 'utf8')); const out = process.env.SHOTS; mkdirSync(out, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = (p, body) => fetch(info.base + p, { method: 'POST', headers: { authorization: 'Bearer ' + info.token, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium-browser', args: ['--no-sandbox'] });
+const browser = await launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
 const page = await ctx.newPage(); if (process.env.MODE === 'dark') await page.addInitScript(() => localStorage.setItem('ui_mode', 'dark'));
 await page.goto(info.base + '/'); await page.locator('md-outlined-text-field[label="Password"]').first().evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, info.password);

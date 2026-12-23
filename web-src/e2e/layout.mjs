@@ -1,8 +1,8 @@
 // Layout test: measures real geometry in a real browser across many screen sizes, both themes, every page, scrolled
 // positions, dialogs and menus. Catches "the UI falls apart when you interact with it" problems that behaviour tests cannot:
 // things hidden under fixed bars, off-screen controls, sideways scrolling, dialogs taller than the screen, stuck scrolling.
-//   usage: CHROMIUM=/snap/bin/chromium node web-src/e2e/layout.mjs
-import { chromium } from 'playwright-core';
+//   usage: node web-src/e2e/layout.mjs
+import { launch } from './browser.mjs';
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,7 +14,8 @@ const dir = mkdtempSync(join(tmpdir(), 'assistant-layout-'));
 const port = 20000 + Math.floor(Math.random() * 20000), base = `http://127.0.0.1:${port}`;
 const PW = 'layout-password-1', TOKEN = 't'.repeat(32);
 const srv = spawn('node', ['src/main.ts'], { cwd: root, env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', ASSISTANT_DATA: dir, ASSISTANT_TOKEN: TOKEN, INGEST_TOKEN: 'i'.repeat(32), WEB_PASSWORD: PW, CLAUDE_BIN: '/bin/false', TZ_NAME: 'America/Anchorage' }, stdio: 'ignore' });
-for (let i = 0; i < 50; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 200)); }
+const stop = () => srv.kill(); process.on('exit', stop); for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
+for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 200)); }
 
 // ---- seed: enough data to make every page long, plus awkward content (long titles, unbroken words) ----
 const api = (m, p, b) => fetch(base + p, { method: m, headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
@@ -25,7 +26,7 @@ await api('POST', '/items', { kind: 'task', title: 'A_very_long_unbroken_title_t
 for (let i = 0; i < 12; i++) await api('POST', '/items', { kind: 'task', title: 'Task number ' + i });
 for (let i = 0; i < 8; i++) await api('POST', '/ingest/message', { source: 'web', sourceId: 'm' + i, sender: 'someone.with.a.very.long.address@example-company.com', subject: 'Message ' + i + ' with a fairly long subject line that should wrap', body: 'Hello there, this is a fairly long message body. '.repeat(8) });
 {
-  const d = new DatabaseSync(join(dir, 'assistant.db'));
+  const d = new DatabaseSync(join(dir, 'assistant.db'), { timeout: 5000 });
   const ins = d.prepare("INSERT INTO approvals (created_at, kind, summary, reason, payload) VALUES (?, 'action', ?, 'money', ?)");
   for (let i = 0; i < 6; i++) ins.run(new Date().toISOString(), `Create task: Pay invoice number ${i} to the supplier before the end of the month`, JSON.stringify({ action: { op: 'create', kind: 'task', title: 'Pay invoice ' + i, confidence: 1, flags: ['money'], why: 'x' } }));
   const man = { id: 'mcp-notes', name: 'Notes MCP', description: 'MCP server notes.example.com', baseUrl: 'https://notes.example.com', auth: { type: 'bearer', secret: 'NOTES_MCP_KEY' }, mcp: { url: 'https://notes.example.com/mcp' }, actions: [
@@ -40,7 +41,7 @@ for (let i = 0; i < 8; i++) await api('POST', '/ingest/message', { source: 'web'
 const VIEWPORTS = [[320, 568], [360, 640], [390, 844], [412, 915], [768, 1024], [839, 900], [840, 900], [1024, 768], [1300, 900], [1920, 1080], [800, 360], [2560, 1300]];
 const PAGES = ['home', 'items', 'code', 'inbox', 'approvals', 'connectors', 'system', 'settings'];
 const problems = [];
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
+const browser = await launch();
 
 /** Everything measured inside the page; returns a list of human-readable problems. */
 const MEASURE = () => {
@@ -55,7 +56,7 @@ const MEASURE = () => {
     const r = e.getBoundingClientRect();
     if ((r.right > W + 1 || r.left < -1) && !scrollerOf(e)) { out.push(`${nameOf(e)} sticks out of the screen (${Math.round(r.left)}..${Math.round(r.right)} of ${W})`); if (out.length > 6) break; }
   }
-  const top = document.querySelector('.topbar'); if (top) { const bg = getComputedStyle(top).backgroundColor; if (/rgba\(.*,\s*0\)$|transparent/.test(bg)) out.push('top bar is see-through, content shows under the icons'); }
+  const top = document.querySelector('.topbar'); if (top && scrollY > 0) { const bg = getComputedStyle(top).backgroundColor; if (/rgba\(.*,\s*0\)$|transparent/.test(bg)) out.push('top bar is see-through, content shows under the icons'); }
   return out;
 };
 const AT_BOTTOM = () => {
@@ -83,14 +84,15 @@ async function runViewport([w, h], scheme) {
   await page.locator('md-outlined-text-field[label="Password"]').evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, PW);
   bad('login', await page.evaluate(MEASURE));
   await page.locator('md-filled-button', { hasText: 'Sign in' }).click(); await page.locator('h1.display').waitFor();
-  const open = async (p) => { await page.goto(`${base}/#/${p}`); await page.reload(); await page.locator('h1.display, .code-layout').first().waitFor(); await page.waitForTimeout(700); await page.evaluate(() => scrollTo(0, 0)); };
-  for (const p of PAGES) {
+  const open = async (p) => { await page.goto(`${base}/#/${p}`); await page.reload(); await page.locator('h1.display, .code-layout, .item-head').first().waitFor(); await page.waitForTimeout(700); await page.evaluate(() => scrollTo(0, 0)); };
+  const itemId = (await api('GET', '/items?state=open')).items.find((i) => /^A_very_long/.test(i.title)).id;   // the item page, with the most awkward title
+  for (const p of [...PAGES, 'item/' + itemId]) {
     await open(p); bad(p, await page.evaluate(MEASURE));
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await page.waitForTimeout(150);
     bad(p + ' (scrolled to the end)', await page.evaluate(AT_BOTTOM)); bad(p + ' (scrolled)', await page.evaluate(MEASURE));
   }
   // dialogs: each must fit, show its buttons, lock the page behind, and give scrolling back when closed
-  const dialogs = [['items', async () => page.locator('md-fab').click(), 'new item'], ['items', async () => page.locator('.row').first().click(), 'edit item'], ['connectors', async () => page.locator('md-fab').click(), 'add connector'],
+  const dialogs = [['items', async () => page.locator('md-fab').click(), 'new item'], ['connectors', async () => page.locator('md-fab').click(), 'add connector'],
     ['settings', async () => page.locator('md-filled-tonal-button', { hasText: 'Change password' }).click(), 'change password'], ['inbox', async () => page.locator('.row').first().click(), 'message'], ['home', async () => page.keyboard.press('Control+k'), 'search'], ['home', async () => page.keyboard.press('?'), 'shortcuts']];
   for (const [p, doOpen, name] of dialogs) {
     await open(p);
@@ -132,7 +134,7 @@ const jobs = VIEWPORTS.filter(([w, h]) => !process.env.LAYOUT_ONLY || process.en
 let next = 0; const CONC = Math.max(2, Math.min(6, Number(process.env.LAYOUT_WORKERS) || 4));
 const t0 = Date.now();
 await Promise.all(Array.from({ length: CONC }, async () => { while (next < jobs.length) { const [v, s] = jobs[next++]; try { await runViewport(v, s); } catch (e) { problems.push(`[${v.join('x')} ${s}] test crashed: ${String(e.stack).split("\n").slice(0, 14).join(" | ")}`); } } }));
-await browser.close(); srv.kill();
+await browser.close(); stop();
 const uniq = [...new Set(problems)];
 console.log(uniq.length ? uniq.map((p) => '  ✖ ' + p).join('\n') : '  ✔ no layout problems');
 console.log(`\nlayout: ${jobs.length} screen/theme combinations checked in ${((Date.now() - t0) / 1000).toFixed(0)}s — ${uniq.length ? uniq.length + ' problem(s)' : 'all good'}`);

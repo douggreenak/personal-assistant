@@ -1200,8 +1200,8 @@ body.code-page .ubar-else { margin-top: 4px; }
    Code tab: the look of Claude Code itself. ● for what Claude says and does, ⎿ for results, ❯ for you,
    the permission mode under the box. Prose stays in the reading font; everything technical is monospaced.
    ====================================================================================================== */
-body.code-page { --cc-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace; --cc-orange: #C6613F; --cc-green: #2C7A39; --cc-red: #AB2B3F; --cc-violet: #6A4FD0; --cc-teal: #00666B; --cc-pink: #C2187A; --cc-gold: #8A6100; --cc-dim: #6E6D66; --cc-add: rgba(46, 125, 80, .15); --cc-del: rgba(190, 60, 50, .13); }
-html[data-theme=dark] body.code-page { --cc-orange: #D97757; --cc-green: #4EBA65; --cc-red: #FF6B80; --cc-violet: #AF87FF; --cc-teal: #48A7A7; --cc-pink: #FD5DB1; --cc-gold: #FFC107; --cc-dim: #9B9B9B; --cc-add: rgba(56, 166, 96, .2); --cc-del: rgba(220, 90, 100, .2); }
+body.code-page { --cc-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace; --cc-orange: #C6613F; --cc-green: #2C7A39; --cc-red: #AB2B3F; --cc-blue: #2B66C4; --cc-teal: #00666B; --cc-gold: #8A6100; --cc-dim: #6E6D66; --cc-add: rgba(46, 125, 80, .15); --cc-del: rgba(190, 60, 50, .13); }
+html[data-theme=dark] body.code-page { --cc-orange: #D97757; --cc-green: #4EBA65; --cc-red: #FF6B80; --cc-blue: #82B1FF; --cc-teal: #48A7A7; --cc-gold: #FFC107; --cc-dim: #9B9B9B; --cc-add: rgba(56, 166, 96, .2); --cc-del: rgba(220, 90, 100, .2); }
 .cc-dim { color: var(--cc-dim); }
 body.code-page .code-msgs { gap: 14px; }
 
@@ -1209,7 +1209,7 @@ body.code-page .code-msgs { gap: 14px; }
 body.code-page .code-msgs .bubble.me, body.code-page .code-msgs .bubble.me.cmd, html[data-theme=light] body.code-page .code-msgs .bubble.me { align-self: stretch; max-width: none; position: relative; margin: 10px 0 2px; padding: 8px 14px 8px 32px; border-radius: 8px; background: var(--md-sys-color-surface-container); box-shadow: none; font: 400 .9375rem/1.55 var(--font); }
 body.code-page .code-msgs .bubble.me::before { content: '\276F'; position: absolute; left: 12px; top: 8px; font: 400 .875rem/1.66 var(--cc-mono); color: var(--cc-dim); }
 body.code-page .code-msgs .bubble.me code { font: .84rem/1.6 var(--cc-mono); background: none; border: 0; padding: 0; }
-body.code-page .code-msgs .bubble.me.sh::before { content: '!'; color: var(--cc-pink); font-weight: 700; }
+body.code-page .code-msgs .bubble.me.sh::before { content: '!'; color: var(--cc-orange); font-weight: 700; }
 body.code-page .code-msgs .bubble.me.queued { background: transparent; border: 1px dashed color-mix(in srgb, var(--cc-dim) 55%, transparent); }
 
 /* Claude: "● text" */
@@ -1259,11 +1259,11 @@ body.code-page .code-composer { grid-template-columns: auto minmax(0, 1fr) auto 
 body.code-page .code-composer:focus-within { border-color: color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent); }
 .cc-prompt-sign { grid-column: 1; grid-row: 2; align-self: start; padding: 8px 6px 0 0; font: .875rem/1.6 var(--cc-mono); color: var(--cc-dim); } .cc-prompt-sign::before { content: '\276F'; }
 body.code-page .code-composer .code-tools > :first-child { grid-column: 3; } body.code-page .code-composer .code-tools > md-filled-tonal-icon-button { grid-column: 4; } body.code-page .code-composer .code-tools > md-filled-icon-button { grid-column: 5; }
-body.code-page .code-composer.shell { border-color: var(--cc-pink); } .code-composer.shell .cc-prompt-sign::before { color: var(--cc-pink); } body.code-page .code-composer.shell > textarea { font-family: var(--cc-mono); font-size: .875rem; }
+body.code-page .code-composer.shell { border-color: var(--cc-orange); } .code-composer.shell .cc-prompt-sign::before { color: var(--cc-orange); } body.code-page .code-composer.shell > textarea { font-family: var(--cc-mono); font-size: .875rem; }
 .cc-status { display: flex; align-items: center; gap: 4px 14px; padding: 5px 12px 10px; font: .78rem/1.5 var(--cc-mono); color: var(--cc-dim); min-width: 0; } .cc-status .grow { flex: 1; }
 .cc-status button, body.code-page .cc-status .code-pill { flex: none; background: none; border: 0; padding: 3px 0; margin: 0; border-radius: 4px; font: inherit; color: inherit; cursor: pointer; max-width: none; } .cc-status button:hover { text-decoration: underline; } .cc-status button:focus-visible { outline: 2px solid color-mix(in srgb, var(--cc-orange) 60%, transparent); }
 body.code-page .cc-status .code-pill::before { content: '\23F5\23F5\FE0E\00A0'; letter-spacing: -.2em; } body.code-page .cc-status:is([data-mode=manual], [data-mode=plan]) .code-pill::before { content: '\23F8\FE0E\00A0'; letter-spacing: 0; }
-.cc-status[data-mode=acceptEdits] .code-pill { color: var(--cc-violet) !important; } .cc-status[data-mode=plan] .code-pill { color: var(--cc-teal) !important; } .cc-status[data-mode=auto] .code-pill { color: var(--cc-gold) !important; } .cc-status:is([data-mode=bypassPermissions], [data-mode=dontAsk]) .code-pill { color: var(--cc-red) !important; }
+.cc-status[data-mode=acceptEdits] .code-pill { color: var(--cc-blue) !important; } .cc-status[data-mode=plan] .code-pill { color: var(--cc-teal) !important; } .cc-status[data-mode=auto] .code-pill { color: var(--cc-gold) !important; } .cc-status:is([data-mode=bypassPermissions], [data-mode=dontAsk]) .code-pill { color: var(--cc-red) !important; }
 .cc-ctx.hot { color: var(--cc-red); }
 .cc-help { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 3px 16px; padding: 0 12px 12px; font: .78rem/1.6 var(--cc-mono); color: var(--cc-dim); } .cc-help kbd, .code-empty kbd { font: inherit; color: var(--md-sys-color-on-surface); background: none; border: 0; padding: 0; box-shadow: none; min-width: 0; }
 
@@ -1275,7 +1275,7 @@ body.code-page .code-cmds button:hover { background: none; } body.code-page .cod
 .cc-ptitle { padding: 5px 10px 3px; font: 700 .78rem var(--cc-mono); color: var(--cc-dim); }
 
 /* Claude's questions and menus */
-body.code-page .code-perm, body.code-page .code-dialog { border: 1px solid var(--cc-violet) !important; border-radius: 10px; } body.code-page .code-perm > b { font-size: .95rem; }
+body.code-page .code-perm, body.code-page .code-dialog { border: 1px solid var(--cc-blue) !important; border-radius: 10px; } body.code-page .code-perm > b { font-size: .95rem; }
 body.code-page .code-perm .code-perm-btns { flex-direction: column; align-items: stretch; gap: 6px; } body.code-page .code-perm .code-perm-btns > *::part(button) { justify-content: flex-start; } body.code-page .code-perm .code-perm-btns > * { width: 100%; }
 body.code-page .code-perm .code-pre, body.code-page .code-dialog .code-pre { font: .78rem/1.45 var(--cc-mono); background: none; border: 0; padding: 0; } body.code-page .code-dialog .code-pre { white-space: pre; overflow: auto; max-height: min(52vh, 560px); }
 
@@ -1303,8 +1303,8 @@ body.code-page .code-main > :is(.cc-status, .cc-help, .cc-todobox) { width: 100%
 /* choices in a permission question or menu: Claude Code's numbered list */
 .cc-opt { display: grid; grid-template-columns: 14px auto 1fr; gap: 8px; align-items: baseline; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--md-sys-color-on-surface); font: .84rem/1.45 var(--cc-mono); cursor: pointer; overflow-wrap: anywhere; }
 .cc-opt::before { content: ''; } .cc-opt i { font-style: normal; color: var(--cc-dim); } .cc-opt small { display: block; font-size: .92em; color: var(--cc-dim); }
-.cc-opt.on { color: var(--cc-violet); } .cc-opt.on::before { content: '\276F'; } .cc-opt.on i { color: inherit; } .cc-opt.esc { color: var(--cc-dim); }
-.cc-opt:hover, .cc-opt:focus-visible { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); } .cc-opt:focus-visible { outline: 2px solid var(--cc-violet); }
+.cc-opt.on { color: var(--cc-blue); } .cc-opt.on::before { content: '\276F'; } .cc-opt.on i { color: inherit; } .cc-opt.esc { color: var(--cc-dim); }
+.cc-opt:hover, .cc-opt:focus-visible { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); } .cc-opt:focus-visible { outline: 2px solid var(--cc-blue); }
 body.code-page .code-perm .code-perm-btns:has(.cc-opt) { gap: 2px; margin-inline: -8px; } @media (pointer: coarse) { .cc-opt { padding-block: 11px; } }
 body.code-page .code-session-head .code-chips { margin-right: 8px; }
 body.code-page .code-msgs .code-bot > :first-child { margin-top: 0; }   /* a reply that opens with a heading sits level with its ● */

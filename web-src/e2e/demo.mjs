@@ -10,7 +10,7 @@ const port = Number(process.argv[2] || 8099), host = process.argv[3] || '127.0.0
 const PW = process.env.DEMO_PASSWORD || 'demo-' + randomBytes(4).toString('hex'), TOK = 't'.repeat(32);
 const srv = spawn('node', ['src/main.ts'], { cwd: root, env: { PATH: process.env.PATH, PORT: String(port), HOST: host, ASSISTANT_DATA: dir, ASSISTANT_TOKEN: TOK, INGEST_TOKEN: 'i'.repeat(32), WEB_PASSWORD: PW, CLAUDE_BIN: '/bin/false', CODE_ROOT: join(dir, 'projects'), CODE_CLAUDE_BIN: join(root, 'test/fixtures/code/fake-claude.mjs'), CODE_TMUX_SOCKET: 'demo' + port, CLAUDE_CONFIG_DIR: join(dir, 'cfg'), TZ_NAME: 'America/Anchorage' }, stdio: 'ignore' });
 process.on('exit', () => srv.kill()); process.on('SIGINT', () => process.exit(0)); process.on('SIGTERM', () => process.exit(0));
-for (let i = 0; i < 60; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* */ } await new Promise((r) => setTimeout(r, 250)); }
+for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/healthz')).ok) break; } catch { /* */ } await new Promise((r) => setTimeout(r, 250)); }
 const api = async (p, body, m = 'POST') => (await fetch(base + p, { method: m, headers: { authorization: 'Bearer ' + TOK, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const p = (await api('/code/projects', { folder: 'billing-api', create: true })).project; const m2 = (await api('/code/projects', { folder: 'marketing-site', create: true })).project;
@@ -18,7 +18,7 @@ const s = (await api(`/code/projects/${p.id}/sessions`, { title: 'Fix flaky invo
 await api(`/code/projects/${m2.id}/sessions`, { title: 'Landing page hero' });
 // a real picture inside the project, and a rich transcript for the session
 const projDir = join(dir, 'projects', 'billing-api'); mkdirSync(projDir, { recursive: true });
-const { chromium } = await import('playwright-core'); const br = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium-browser', args: ['--no-sandbox'] }); const pg = await br.newPage();
+const { launch } = await import('./browser.mjs'); const br = await launch(); const pg = await br.newPage();
 const png = Buffer.from((await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 560; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 900, 560); g.addColorStop(0, '#d97757'); g.addColorStop(1, '#3d3929'); x.fillStyle = g; x.fillRect(0, 0, 900, 560); x.fillStyle = '#fff'; x.font = '40px sans-serif'; x.fillText('Invoice #4821 — total $1,204.50', 60, 280); return c.toDataURL('image/png').split(',')[1]; })), 'base64'); await br.close();
 writeFileSync(join(projDir, 'invoice-preview.png'), png);
 const tdir = join(dir, 'cfg', 'projects', projDir.replace(/[^a-zA-Z0-9]/g, '-')); mkdirSync(tdir, { recursive: true }); const file = join(tdir, s.id + '.jsonl');

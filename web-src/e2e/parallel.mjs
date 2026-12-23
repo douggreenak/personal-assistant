@@ -1,5 +1,5 @@
 // Runs the three parts of the browser test at the same time, each against its own throwaway server.
-//   usage: CHROMIUM=/usr/bin/chromium node web-src/e2e/parallel.mjs
+//   usage: node web-src/e2e/parallel.mjs
 import { spawn } from 'node:child_process';
 const run = (g) => new Promise((res) => {
   const p = spawn('node', [new URL('./run.mjs', import.meta.url).pathname], { env: { ...process.env, E2E_GROUP: g }, stdio: ['ignore', 'pipe', 'pipe'] });
