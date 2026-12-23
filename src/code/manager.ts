@@ -413,14 +413,14 @@ const sum = (rows: UsageRow[]) => rows.reduce((a, r) => ({ input: a.input + r.in
 export function sessionUsage(ctx: Ctx, id: string) { const s = getSession(ctx, id); const u = usageFor(ctx, s, getProject(ctx, s.projectId)); return { ...sum(u.rows), context: u.lastContext, model: u.lastModel, meta: u.meta }; }
 export function usageOverview(ctx: Ctx, days = 14) {
   saveAllUsage(ctx);   // bring the stored history up to date, then read everything (all time) from the database
-  const all = (ctx.db.prepare('SELECT session_id AS session, day, model, project_id AS project, project_name AS projectName, session_title AS title, input, output, cache_read AS cacheRead, cache_write AS cacheWrite, messages FROM code_usage').all() as unknown as (UsageRow & { session: string; project: string; projectName: string; title: string })[]);
+  const all = (ctx.db.prepare('SELECT session_id AS session, machine, day, model, project_id AS project, project_name AS projectName, session_title AS title, input, output, cache_read AS cacheRead, cache_write AS cacheWrite, messages FROM code_usage').all() as unknown as (UsageRow & { session: string; project: string; projectName: string; title: string; machine: string })[]);
   const today = new Date(); const dayList = Array.from({ length: days }, (_, i) => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.cfg.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(today.getTime() - (days - 1 - i) * 86400000)));   // days in the owner's time zone
   const bySession = new Map<string, typeof all>(); for (const r of all) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r]);
-  const perSession = [...bySession.values()].map((rows) => { const t = sum(rows); return { id: rows[0].session, title: rows[0].title, project: rows[0].projectName, tokens: t.input + t.output + t.cacheRead + t.cacheWrite, cost: t.cost }; });
+  const perSession = [...bySession.values()].map((rows) => { const t = sum(rows); return { id: rows[0].session, title: rows[0].title, project: rows[0].projectName, machine: rows[0].machine, tokens: t.input + t.output + t.cacheRead + t.cacheWrite, cost: t.cost }; });
   const byDay = dayList.map((day) => ({ day, ...sum(all.filter((r) => r.day === day)) }));
   const group = (key: (r: (typeof all)[number]) => string) => { const m = new Map<string, typeof all>(); for (const r of all) m.set(key(r), [...(m.get(key(r)) ?? []), r]); return [...m].map(([k, rows]) => ({ key: k, ...sum(rows) })).sort((a, b) => b.cost - a.cost); };
   const since = (n: number) => sum(all.filter((r) => r.day >= dayList[Math.max(0, dayList.length - n)]));
-  return { days: byDay, today: since(1), week: since(7), total: sum(all), byProject: group((r) => r.projectName || r.project), byModel: group((r) => r.model || 'unknown'), sessions: perSession.sort((a, b) => b.cost - a.cost).slice(0, 15), estimate: true };
+  return { days: byDay, today: since(1), week: since(7), total: sum(all), byProject: group((r) => r.projectName || r.project), byModel: group((r) => r.model || 'unknown'), byMachine: group((r) => r.machine || 'This machine'), sessions: perSession.sort((a, b) => b.cost - a.cost).slice(0, 15), estimate: true };
 }
 
 let plan: { at: number; data: ReturnType<typeof parseUsageScreen> | null; error?: string } | null = null; let planBusy: Promise<void> | null = null;

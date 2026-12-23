@@ -1238,6 +1238,7 @@ body.code-page .term-keys > * { height: 30px; min-height: 0; }
 body.code-page .term-keys > *::part(button) { height: 30px; }
 body.code-page .code-session-head:has(.seg button[data-view=term][aria-pressed=true]) .code-only { display: none; }
 @media (max-width: 900px) { body.code-page .code-main > .code-term { margin: 2px 8px 10px; } body.code-page .term-host { padding: 8px 8px; border-radius: 10px; } }
+body.code-page .code-main .card h2, body.code-page .code-main h2 { font-family: var(--font); font-weight: 600; font-size: 1.05rem; }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.

@@ -134,6 +134,9 @@ CREATE TABLE item_links (item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CA
 CREATE INDEX item_links_other ON item_links(other_id);
 CREATE TABLE item_files (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE, name TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT NOT NULL DEFAULT '', at TEXT NOT NULL);
 CREATE INDEX item_files_item ON item_files(item_id);
+`, `
+-- Usage reported by Claude Code on OTHER machines (see src/code/remoteusage.ts): '' = this machine.
+ALTER TABLE code_usage ADD COLUMN machine TEXT NOT NULL DEFAULT '';
 `];
 
 export function openDb(path: string): Db {

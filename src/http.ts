@@ -13,6 +13,7 @@ import { parseUploads, prepareImages, toLlmImages } from './images.ts';
 import { codeRoutes } from './code/routes.ts';
 import { createBackup, restoreBackup, listBackups, backupPath, saveBackupFile, lastBackup } from './backup.ts';
 import { ingestMacRows, type MacRow } from './mac.ts';
+import { ingestRemoteUsage } from './code/remoteusage.ts';
 import { ack, parseSnooze, snooze } from './nag.ts';
 import { storeMessage } from './pipeline.ts';
 import { ask } from './qa.ts';
@@ -143,6 +144,7 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
       const id = storeMessage(ctx, { source: String(b.source ?? 'api'), sourceId: b.sourceId, sender: String(b.sender ?? ''), subject: String(b.subject ?? ''), body: b.body, receivedAt: typeof b.receivedAt === 'string' ? b.receivedAt : undefined });
       deps.wake(); return send(res, 202, { queued: id !== null });
     }
+    if (path === '/ingest/claude-usage' && method === 'POST') return send(res, 200, ingestRemoteUsage(ctx, await readJson(req)));
     if (path === '/ingest/mac' && method === 'POST') {
       const b = await readJson(req); if (!Array.isArray(b.rows)) throw new HttpError(400, 'rows[] required.');
       const r = ingestMacRows(ctx, b.rows as MacRow[]); deps.wake(); return send(res, 200, r);
