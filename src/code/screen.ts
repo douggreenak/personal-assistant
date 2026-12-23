@@ -1,10 +1,12 @@
 /** Reads the Claude Code terminal screen (text from tmux capture-pane). Everything the structured transcript can't tell us comes from here. */
 export type ScreenState = 'idle' | 'working' | 'permission' | 'dialog' | 'unknown';
 export interface PermissionOption { key: string; label: string; selected: boolean }
-export interface ScreenInfo { state: ScreenState; working?: string; permission?: { question: string; detail: string; options: PermissionOption[] }; mode?: string; hint?: string; suggestion?: string }
+export interface ScreenInfo { state: ScreenState; working?: string; permission?: { question: string; detail: string; options: PermissionOption[] }; mode?: string; hint?: string; suggestion?: string; effort?: string }
 
 const OPTION = /^\s*(❯|>)?\s*(\d)\.\s+(.+?)\s*$/;
 const RULE = /^[\s─━╌▔▁-]{20,}$/;
+/** The last line of every Claude Code menu (/model, /config, /resume…): "↑/↓ to navigate · enter to select · esc to close". */
+const MENU_END = /\besc to (?:cancel|close|exit|go back|dismiss)\b/i;
 const MODE = /(auto mode|manual mode|plan mode|accept edits|bypass permissions|don't ask|dontAsk)(?:\s+on)?/i;
 
 /** The parsed screen; `sig` (not enumerable, so it never reaches the API) is the bottom of the raw screen, to tell a still screen from an animating one. */
@@ -15,13 +17,22 @@ export function parseScreen(text: string): ScreenInfo {
 }
 export const screenSig = (s: ScreenInfo | null): string | undefined => (s as unknown as { sig?: string } | null)?.sig;
 
+/** The menu itself: what is below the last full-width rule (above it is the conversation). */
+function menuText(lines: string[]): string {
+  let from = lines.length - 1; while (from > 0 && !RULE.test(lines[from])) from--;
+  const body = lines.slice(RULE.test(lines[from]) ? from + 1 : Math.max(0, lines.length - 30)).filter((l) => !RULE.test(l)); const pad = Math.min(...body.filter((l) => l.trim()).map((l) => /^ */.exec(l)![0].length));
+  return body.map((l) => l.slice(Number.isFinite(pad) ? pad : 0).trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\s+$/g, '');
+}
+
 function parseScreenText(text: string): ScreenInfo {
   const lines = text.replace(/\s+$/, '').split('\n'); const tail = lines.slice(-30);
   const joined = tail.join('\n');
   const info: ScreenInfo = { state: 'unknown' };
   const modeLine = tail.filter((l) => l.trim()).slice(-3).reverse().find((l) => MODE.test(l) && !OPTION.test(l)); if (modeLine) info.mode = MODE.exec(modeLine)![1].toLowerCase();
+  const effort = /[◐◑◒◓○●◔◕]\s*(low|medium|high|xhigh|max)\s*·\s*\/effort/i.exec(tail.slice(-3).join('\n')); if (effort) info.effort = effort[1].toLowerCase();
+  const ends = tail.filter((l) => l.trim()).slice(-2).join(' ');
   // A permission question: numbered options plus "Esc to cancel", near the bottom.
-  if (/Esc to cancel/.test(joined)) {
+  if (/Esc to cancel/.test(joined) || (!modeLine && MENU_END.test(ends))) {
     const opts: PermissionOption[] = []; let first = -1;
     tail.forEach((l, i) => { const m = OPTION.exec(l); if (m && (opts.length === 0 || Number(m[2]) === opts.length + 1)) { if (first < 0) first = i; opts.push({ key: m[2], label: m[3], selected: !!m[1] }); } });
     if (opts.length >= 2) {
@@ -30,15 +41,29 @@ function parseScreenText(text: string): ScreenInfo {
       // (a "❯" prompt line, the banner/logo) — otherwise a short prompt drags earlier conversation into the card.
       let from = Math.max(0, q - 12); for (let i = q - 1; i >= from; i--) { if (/^\s*[●⏺]/.test(tail[i])) { from = i; break; } if (/^\s*❯/.test(tail[i])) { from = i + 1; break; } }
       const above: string[] = []; for (let i = from; i <= q; i++) above.push(tail[i]);
-      return { ...info, state: 'permission', permission: { question: (tail[q] ?? '').trim(), detail: above.filter((l) => l.trim() && !RULE.test(l)).slice(0, -1).join('\n').trim(), options: opts } };
+      const text = above.filter((l) => l.trim() && !RULE.test(l)); let question = (tail[q] ?? '').trim(), detail = text.slice(0, -1).join('\n').trim();
+      // A settings menu (/model) has its title on top and an explanation below it, not a question right above the choices.
+      if (!/\?$/.test(question) && text.length > 1 && /^\s*[A-Za-z]/.test(text[0]) && !/Esc to cancel/.test(joined)) { question = text[0].trim(); detail = text.slice(1).map((l) => l.trim()).join('\n'); }
+      return { ...info, state: 'permission', permission: { question, detail, options: opts } };
     }
-    return { ...info, state: 'dialog', hint: tail.filter((l) => l.trim() && !RULE.test(l)).join('\n').trim() };   // trust prompt, theme picker, login… — answer in the terminal view
+    return { ...info, state: 'dialog', hint: menuText(lines) };   // trust prompt, theme picker, login… — answer in the terminal view
   }
   if (/Press Enter to continue|Let's get started|Choose the text style|trust this folder/i.test(joined)) return { ...info, state: 'dialog', hint: tail.filter((l) => l.trim()).join('\n') };
   const working = tail.slice(-14).find((l) => /^\s*[✻✶✳✢✽·*●]\s+\S.*…/.test(l) && /\(\d+[sm]\b|\d+m \d+s|\b(?:esc|ctrl\+c) to interrupt\b|tokens\)|[↑↓]\s*[\d.]+k?\s*tokens/i.test(l));
   if (/(?:esc|ctrl\+c) to interrupt/i.test(tail.slice(-8).join("\n")) || working) return { ...info, state: 'working', working: (working ?? '').replace(/^\s*\S\s+/, '').trim() || undefined };
   if (tail.some((l) => /^\s*❯/.test(l)) || modeLine) return { ...info, state: 'idle' };
   return info;
+}
+
+/** Is `snippet` still in the prompt box (between the last two rules)? The same words just above it are the echo of a message that was sent, and
+ *  while a menu is open there is no prompt box: an extra Enter there would pick its first entry (/memory then opens a file in an editor). */
+export function stillTyped(raw: string, snippet: string): boolean {
+  const state = parseScreen(raw).state; if (state === 'permission' || state === 'dialog') return false;
+  const lines = raw.replace(/\s+$/, '').split('\n'); let end = lines.length - 1; while (end >= 0 && !RULE.test(lines[end])) end--;
+  let from = end - 1; while (from >= 0 && !RULE.test(lines[from])) from--;
+  if (end < 0) return lines.slice(-8).join('\n').includes(snippet);          // no box drawn (an older version)
+  if (from < 0) return false;                                                // one rule: a menu that is still being drawn
+  return /^\s*[❯>!]/.test(lines[from + 1] ?? '') && lines.slice(from + 1, end).join('\n').includes(snippet);
 }
 
 /** Claude Code's grey "prompt suggestion": on an empty prompt, the dim text after the cursor (Tab accepts it in the terminal). `text` is a tmux capture with escapes. */

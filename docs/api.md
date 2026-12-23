@@ -87,12 +87,14 @@ Claude Code agents run in tmux sessions (dedicated tmux socket `assistant-code`)
 - `POST /code/sessions/:id/start|stop|restart` — a stopped session resumes its conversation when started (`--resume`).
 - `GET /code/sessions/:id/live?after=<offset>` → `{running, screen:{state: idle|working|permission|dialog, permission?, mode?}, msgs[], next, title}` (conversation read from Claude Code's transcript file, incrementally).
 - `POST /code/sessions/:id/send` `{text}` · `POST …/keys` `{keys[], text?}` (whitelisted keys only: Enter, Escape, arrows, Tab, BTab, C-c, digits, y/n…) · `GET …/screen` · `GET …/usage` · `POST …/upload?name=` (picture bytes → saved in the project, referenced with `@path`)
+- `GET /code/sessions/:id/files?q=` files and folders matching `q` (for `@`) · `GET /code/sessions/:id/changes` uncommitted git changes as parsed diffs (git hooks, filters and external diff tools are switched off)
+- `GET /code/projects/:id/past` earlier conversations in that folder · `POST /code/projects/:id/resume` `{id}` continues one as a session
 - `GET /code/usage?days=` token totals by day/project/model/session (estimated cost) · `GET /code/usage/plan[?force=1]` plan limits read from Claude Code's `/usage` screen (no model call, cached 5 min)
 - `GET /code/tmux` · `POST /code/tmux/:name/kill`
 Note: the agent runs as the same user as the assistant, so it can reach anything the container can (including `/data`). New sessions start on Sonnet with **bypass permissions** (no prompts) by default — set `CODE_ALLOW_BYPASS=0` to forbid that and fall back to the default mode. A create request with no body is enough: `POST /code/projects/{id}/sessions {}`.
 
 ### Claude sessions started outside the app
-`GET /code/external` lists Claude Code panes found in any tmux server whose socket is in `/tmp/tmux-<uid>` (mounted into the container). `GET /code/external/:key/{info,live,screen,output,commands,usage}` and `POST …/{send,keys}` work like the managed-session endpoints. These sessions are never killed or deleted by the app.
+`GET /code/external` lists Claude Code panes found in any tmux server whose socket is in `/tmp/tmux-<uid>` (mounted into the container). `GET /code/external/:key/{info,live,screen,output,commands,usage,files,changes}` and `POST …/{send,keys}` work like the managed-session endpoints. These sessions are never killed or deleted by the app.
 
 ### `POST /help`
 Setup helper. Body `{ question, topic?, history?: [{role:'me'|'bot', text}], images?: [{name, data(base64)}] }` → `{ answer }`. `topic` is a setup guide id (`gmail`, `chat`, …) or `connector`.

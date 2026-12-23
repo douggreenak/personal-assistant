@@ -12,10 +12,9 @@ for (const [tag, w, h] of (process.env.SIZES === 'd' ? [['d', 1440, 900]] : proc
   await page.locator('md-filled-button', { hasText: 'Sign in' }).click(); await wait(1500);
   const shot = async (name) => { await wait(900); await page.screenshot({ path: join(out, `${tag}-${name}.png`) }); };
   await page.goto(`${info.base}/#/code`); await shot('home');
-  await page.goto(`${info.base}/#/code/s/${info.session}`); await wait(1800); await shot('session-replies');
-  const only = page.locator('.code-only'); if (await only.count()) { await only.click(); await wait(700); }
-  await shot('session-all');
-  for (const d of await page.locator('.code-tool').all()) await d.locator('summary').click().catch(() => {});
+  await page.goto(`${info.base}/#/code/s/${info.session}`); await wait(1800); await shot('session-all');
+  const only = page.locator('.code-only'); if (await only.count()) { await only.click(); await wait(700); await shot('session-replies'); await only.click(); await wait(700); }
+  for (const d of await page.locator('.cc-tool .cc-brief').all()) await d.click({ timeout: 1000 }).catch(() => {});
   await wait(500); await page.locator('.code-msgs').evaluate((el) => { el.scrollTop = 0; }); await shot('session-top');
   await page.locator('.code-msgs').evaluate((el) => { el.scrollTop = el.scrollHeight * 0.45; }); await shot('session-mid');
   await page.locator('.code-msgs').evaluate((el) => { el.scrollTop = el.scrollHeight; }); await shot('session-bottom');

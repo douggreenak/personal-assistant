@@ -5,7 +5,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
-import { parseScreen, screenSig, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
+import { parseScreen, stillTyped, screenSig, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
+import { pastConversations, type Past } from './workspace.ts';
 import { estimateElsewhere, type PlanSample } from './elsewhere.ts';
 import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, metaOf, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
@@ -89,6 +90,17 @@ export function createSession(ctx: Ctx, projectId: string, o: { title?: string; 
   return getSession(ctx, id);
 }
 export function renameSession(ctx: Ctx, id: string, title: string): SessionRow { getSession(ctx, id); const t = String(title ?? '').trim().slice(0, 80); if (!t) throw new CodeError('Give it a name.'); ctx.db.prepare('UPDATE code_sessions SET title = ? WHERE id = ?').run(t, id); return getSession(ctx, id); }
+/** Past conversations of a project's folder that are not already a session here. */
+export function listPast(ctx: Ctx, projectId: string): Past[] {
+  const p = getProject(ctx, projectId); const taken = new Set<string>();
+  for (const s of listSessionRows(ctx)) { taken.add(s.id); taken.add(currentSessionId(ctx.cfg.code.configDir, p.path, s.id)); }
+  return pastConversations(ctx.cfg.code.configDir, p.path, taken);
+}
+/** Takes a past conversation in as a session (same id), so starting it runs `claude --resume` on it. */
+export function adoptConversation(ctx: Ctx, projectId: string, id: string): SessionRow {
+  const c = listPast(ctx, projectId).find((x) => x.id === id); if (!c) throw new CodeError('That conversation is not available.', 404);
+  const s = createSession(ctx, projectId, { title: c.title.slice(0, 80) }); ctx.db.prepare('UPDATE code_sessions SET id = ? WHERE id = ?').run(id, s.id); return getSession(ctx, id);
+}
 export async function deleteSession(ctx: Ctx, id: string): Promise<void> { getSession(ctx, id); await stopSession(ctx, id).catch(() => {}); ctx.db.prepare('DELETE FROM code_sessions WHERE id = ?').run(id); }
 
 /** Makes Claude Code skip its first-run screens: onboarding done, and the folder trusted (the owner added it as a project on purpose). */
@@ -233,12 +245,11 @@ export async function submitText(t: Tmux, target: string, text: string, capture:
   await sleep(text.startsWith('/') ? 300 : multi ? 250 : 40);
   if (/@\S*$/.test(text)) { await t.literal(target, ' '); await sleep(150); }
   await t.keys(target, ['Enter']);
-  const snippet = (text.trim().split('\n').pop() ?? '').trim().slice(-30);
+  const snippet = (text.trim().split('\n').pop() ?? '').trim().replace(/^!\s*/, '').slice(-30);
   for (let i = 0; i < 3 && snippet; i++) {
     await sleep(600);
     const raw = await capture().catch(() => ''); if (!raw || parseScreen(raw).state === 'working') return;
-    const bottom = raw.replace(/\s+$/, '').split('\n').slice(-8).join('\n');
-    if (!bottom.includes(snippet)) return;                               // gone from the prompt box: it was sent
+    if (!stillTyped(raw, snippet)) return;                                // gone from the prompt box: it was sent
     await t.keys(target, ['Enter']);                                      // still sitting there (an extra Enter on an empty box does nothing)
   }
 }
@@ -352,7 +363,80 @@ export function history(ctx: Ctx, id: string, before: number, limit = 30): { msg
 }
 
 // ---------- slash commands ----------
-const BUILTIN_COMMANDS: [string, string][] = [['/help', 'Show help and commands'], ['/compact', 'Summarize the conversation to free up context'], ['/clear', 'Start a fresh conversation'], ['/context', 'Show what is using the context window'], ['/cost', 'Show token usage for this session'], ['/usage', 'Show plan usage limits'], ['/status', 'Show version, model and account'], ['/model', 'Choose the model'], ['/permissions', 'Manage tool permissions'], ['/config', 'Open settings'], ['/memory', 'Edit CLAUDE.md memory files'], ['/mcp', 'Manage MCP servers'], ['/agents', 'Manage sub-agents'], ['/init', 'Create a CLAUDE.md for this project'], ['/review', 'Review a pull request'], ['/resume', 'Resume another conversation'], ['/rewind', 'Rewind the conversation or code'], ['/todos', 'List the current to-dos'], ['/export', 'Export the conversation'], ['/doctor', 'Check the installation'], ['/vim', 'Toggle vim editing'], ['/exit', 'End the session']];
+// The commands of Claude Code 2.1.357, as its own "/" menu lists them.
+const BUILTIN_COMMANDS: [string, string][] = [
+  ['/add-dir', 'Add a working directory'],
+  ['/autocompact', 'Set how full the context gets before auto-summarizing'],
+  ['/background', 'Send this session to the background and free the terminal'],
+  ['/batch', 'Plan a large change; background agents each open a PR'],
+  ['/branch', 'Create a branch of the current conversation at this point'],
+  ['/btw', 'Ask a side question without interrupting Claude'],
+  ['/bug', 'Report a bug or share your session'],
+  ['/cd', 'Move this session to a new working directory'],
+  ['/changelog', 'View release notes'],
+  ['/clear', 'Start a new session with empty context'],
+  ['/code-review', 'Review the current diff or a PR for bugs'],
+  ['/color', 'Set the prompt bar color for this session'],
+  ['/compact', 'Free up context by summarizing the conversation so far'],
+  ['/config', 'Open settings'],
+  ['/context', 'Show what fills the context'],
+  ['/copy', 'Copy the last response to clipboard'],
+  ['/debug', 'Turn on debug logging and investigate problems'],
+  ['/deep-research', 'Research a question on the web and write a cited report'],
+  ['/diff', 'Show uncommitted changes'],
+  ['/doctor', 'Health-check your setup and fix issues'],
+  ['/effort', 'Set the model\'s effort level'],
+  ['/exit', 'Exit the CLI'],
+  ['/export', 'Export this session to a file or clipboard'],
+  ['/fast', 'Toggle fast mode'],
+  ['/feedback', 'Send feedback to Anthropic or report a bug'],
+  ['/fewer-permission-prompts', 'Pre-approve safe read-only commands based on your usage'],
+  ['/focus', 'Toggle focus view: just your prompt, summary, and response'],
+  ['/fork', 'Copy this conversation into a new background session and keep working here'],
+  ['/goal', 'Set a goal Claude checks before stopping'],
+  ['/help', 'Show help and available commands'],
+  ['/hooks', 'View hook configurations for tool events'],
+  ['/ide', 'Manage IDE integrations and show status'],
+  ['/init', 'Initialize a new CLAUDE.md file with codebase documentation'],
+  ['/insights', 'Generate a report analyzing your Claude Code sessions'],
+  ['/install-github-app', 'Set up Claude GitHub Actions for a repository'],
+  ['/keybindings', 'Open your keyboard shortcuts file'],
+  ['/list-agents', 'List subagents, teammates, and other Claude sessions you can message'],
+  ['/login', 'Sign in with your Anthropic account'],
+  ['/logout', 'Sign out from your Anthropic account'],
+  ['/loop', 'Repeat a prompt or command on an interval (e.g. /loop 5m /foo)'],
+  ['/mcp', 'Manage MCP servers'],
+  ['/memory', 'Edit CLAUDE.md files and memory settings'],
+  ['/mobile', 'Show QR code to download the Claude mobile app'],
+  ['/model', 'Switch model'],
+  ['/output-style', 'List output styles or switch to one'],
+  ['/permissions', 'Manage allow and deny tool permission rules'],
+  ['/plan', 'Turn on plan mode or view the plan'],
+  ['/plugin', 'Manage Claude Code plugins'],
+  ['/powerup', 'Learn Claude Code features in short lessons'],
+  ['/recap', 'Generate a one-line session recap now'],
+  ['/reload-plugins', 'Activate pending plugin changes in the current session'],
+  ['/reload-skills', 'Pick up skills added or changed on disk during this session'],
+  ['/rename', 'Rename the current conversation'],
+  ['/resume', 'Resume a previous session'],
+  ['/rewind', 'Restore earlier code, conversation, or both'],
+  ['/run', 'Launch this project\'s app to see your change working'],
+  ['/sandbox', 'Configure the sandbox'],
+  ['/security-review', 'Complete a security review of the pending changes on the current branch'],
+  ['/simplify', 'Clean up the changed code without changing behavior'],
+  ['/skills', 'List available skills'],
+  ['/status', 'Show version, account, model, MCP servers, and setup warnings'],
+  ['/statusline', 'Set up the status line'],
+  ['/subtask', 'Send a subagent off with your full context; its result comes back here'],
+  ['/tasks', 'View and manage this session\'s background work'],
+  ['/terminal-setup', 'Set up Shift+Enter for newlines'],
+  ['/theme', 'Change the theme'],
+  ['/tui', 'Set the terminal UI renderer (classic | fullscreen)'],
+  ['/update-config', 'Change settings: hooks, permissions, environment variables'],
+  ['/usage', 'Show session cost, plan usage, and activity stats'],
+  ['/verify', 'Try your change and report if it works'],
+  ['/workflows', 'Browse running and completed workflows'],
+];
 export function listCommands(ctx: Ctx, id: string) { return listCommandsAt(ctx, getProject(ctx, getSession(ctx, id).projectId).path); }
 export function listCommandsAt(ctx: Ctx, projectPath: string): { name: string; description: string; custom: boolean }[] {
   const p = { path: projectPath }; const out = BUILTIN_COMMANDS.map(([name, description]) => ({ name, description, custom: false }));

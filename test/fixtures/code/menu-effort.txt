@@ -1,0 +1,19 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/you/demo
+
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Effort
+
+                                       Faster                             Smarter
+                                       ──────────▲───────────────────────────────      Ultracode  off
+                                       low     medium     high     xhigh      max      tab to toggle
+
+
+  ←/→ to adjust · s to use this session only · enter to save · esc to cancel

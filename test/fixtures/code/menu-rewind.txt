@@ -1,0 +1,23 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/you/demo
+
+
+! echo one-shot
+  ⎿  one-shot
+  ⎿  Not logged in · Please run /login
+     · Run in another terminal: security unlock-keychain
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Rewind
+
+  Restore the code and/or conversation to the point before…
+
+    ! echo one-shot
+    No code changes
+
+  ❯ (current)
+
+
+
+  ↑/↓ to navigate · enter to continue · esc to cancel

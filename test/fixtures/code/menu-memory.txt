@@ -1,0 +1,38 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/you/demo
+
+
+❯ /permissions
+  ⎿  Permissions dialog dismissed
+
+❯ /mcp
+  ⎿  No MCP servers loaded. If you just added one, restart Claude Code. If you declined a project's server, run claude mcp
+     reset-project-choices, then restart. For config problems, run claude doctor. To add one, run claude mcp --help or see
+     https://code.claude.com/docs/en/mcp
+
+❯ /agents
+  ⎿  The /agents wizard has been removed.
+
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that ..."),
+     or edit the files directly:
+       • .claude/agents/       (this project)
+       • /home/you/.claude/agents/     (all projects)
+
+     Docs: https://code.claude.com/docs/en/sub-agents
+
+❯ /memory
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Memory
+
+  ❯ Auto-memory  on
+
+  ❯ User instructions
+    Saved in /home/you/.claude/CLAUDE.md
+    Project instructions   Checked in at ./CLAUDE.md
+    Open auto-memory folder
+
+  Learn more: https://code.claude.com/docs/en/memory
+
+  ↑/↓ to navigate · enter to select · esc to close

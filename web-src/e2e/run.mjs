@@ -22,7 +22,8 @@ const results = []; let current = '';
 const GROUP = process.env.E2E_GROUP || 'all';
 const groupOf = (n) => /^(keyboard:|items: sort|command palette|unsaved settings|connection lost)/.test(n) ? 'b'
   : /^(code tab|settings: (edit|theme)|system:|connectors:|mobile:|chat page|connect wizard|dialogs ignore|write connectors)/.test(n) ? 'c' : 'a';
-const step = async (name, fn) => { if (GROUP !== 'all' && !/^no JavaScript errors/.test(name) && groupOf(name) !== GROUP) return; current = name; try { await fn(); results.push([true, name]); console.log('  ✔', name); } catch (e) { results.push([false, name, e]); console.log('  ✖', name, '\n     ', String(e.message).split('\n').slice(0, 4).join('\n      ')); if (errors.length) console.log('      page errors:', errors.slice(-3).join(' | ').slice(0, 400)); await page.screenshot({ path: join(dir, 'fail-' + results.length + '.png') }); } };
+const ONLY = process.env.E2E_ONLY && new RegExp(process.env.E2E_ONLY, 'i');   // E2E_ONLY='code tab' runs just the matching steps (and signing in)
+const step = async (name, fn) => { if (ONLY && !ONLY.test(name) && !/^(login: wrong|no JavaScript)/.test(name)) return; if (GROUP !== 'all' && !/^no JavaScript errors/.test(name) && groupOf(name) !== GROUP) return; current = name; try { await fn(); results.push([true, name]); console.log('  ✔', name); } catch (e) { results.push([false, name, e]); console.log('  ✖', name, '\n     ', String(e.message).split('\n').slice(0, 4).join('\n      ')); if (errors.length) console.log('      page errors:', errors.slice(-3).join(' | ').slice(0, 400)); await page.screenshot({ path: join(dir, 'fail-' + results.length + '.png') }); } };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium', args: ['--no-sandbox'] });
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
@@ -423,8 +424,7 @@ try {
     assert.equal(await page.evaluate(() => window.__side === document.querySelector('.code-side')), true);
     await page.locator('.code-composer textarea').fill('draft kept'); await goto('inbox'); await goto('code'); await page.locator('.code-srow', { hasText: 'Session 1' }).first().click();   // an unsent prompt survives leaving the chat
     await page.waitForFunction(() => document.querySelector('.code-composer textarea')?.value === 'draft kept'); await page.locator('.code-composer textarea').fill('');
-    assert.equal(await page.locator('.code-only').getAttribute('aria-pressed'), 'true');   // replies only is the default
-    assert.equal(await page.locator('.code-bot', { hasText: 'Echo: hello e2e' }).isVisible(), true); await page.locator('.code-only').click(); assert.equal(await page.locator('.code-only').getAttribute('aria-pressed'), 'false');   // switched to all activity for the steps below
+    assert.equal(await page.locator('.code-bot', { hasText: 'Echo: hello e2e' }).isVisible(), true); assert.equal(await page.locator('.code-only').getAttribute('aria-pressed'), 'false');   // switched to all activity for the steps below
     await btn('Settings').click(); await dlg().waitFor(); await dlg().locator('md-outlined-select[label="Permissions"]').evaluate((el) => { el.value = 'plan'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await btn('Apply', dlg()).click();
     await page.locator('.code-pill', { hasText: 'Plan' }).waitFor({ timeout: 15000 }); await page.locator('md-dialog[open]').waitFor({ state: 'detached', timeout: 15000 });   // permission mode changed from the UI
     await page.locator('.code-composer textarea').fill('/co'); await page.locator('.code-cmds [data-cmd="/context"]').waitFor(); assert.ok(await page.locator('.code-cmds [data-cmd="/compact"]').count());
@@ -434,7 +434,7 @@ try {
     await page.locator('.code-composer textarea').fill('PERMISSION go'); await page.keyboard.press('Enter');
     await page.locator('.code-perm').waitFor({ timeout: 15000 }); assert.match(await page.locator('.code-perm').innerText(), /Do you want to create perm.txt/);
     await page.locator('.code-perm [data-opt="1"]').click();
-    await page.locator('.code-tool[data-tool=Write]').waitFor({ timeout: 15000 }); await page.locator('.code-perm').waitFor({ state: 'detached', timeout: 15000 });
+    await page.locator('.cc-tool[data-tool=Write]').waitFor({ timeout: 15000 }); await page.locator('.code-perm').waitFor({ state: 'detached', timeout: 15000 });
     await page.locator('.seg button[data-view=term]').click(); await page.locator('pre.term', { hasText: 'Created perm.txt' }).waitFor({ timeout: 8000 });
     await page.locator('.seg button[data-view=chat]').click();
     await page.locator('.code-chips').waitFor(); await page.locator('.code-chips', { hasText: 'in/out' }).waitFor({ timeout: 20000 });

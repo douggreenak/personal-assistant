@@ -3,6 +3,7 @@ import { page, h, icon, clear, spinner, wheel, empty, chip, dialog, confirmDialo
 /** Attaches a ⋯ menu of [label, action] pairs to its button (the menu element has to be in the page to show). */
 const menu = (btn, pairs) => { const m = uiMenu(btn, pairs.map(([label, onclick]) => ({ label, onclick }))); btn.after(m); return m; };
 import { md } from '../markdown.js';
+import { toolCards, todoList, diffRows, diffWords } from './codeTools.js';
 import { prepareImage } from '../ui.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -14,6 +15,8 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore 
 const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n || 0)));
 const usd = (n) => '$' + (n < 10 ? n.toFixed(2) : n.toFixed(0));
 /** Question options that ask for words rather than a choice. */
+/** A choice in one of Claude Code's menus: "Opus    Opus 5.6 · For complex work" is a name and, after the gap, what it means. */
+const optText = (label) => { const [name, ...rest] = label.replace(/\s*\(shift\+tab\)\s*$/, '').split(/\s{2,}/); return [name, rest.length ? h('small', {}, rest.join(' ')) : '']; };
 const FREE_TEXT = /type something|tell claude what to do|something else|chat about this|^other\b|\bother\b\.?$/i;
 const STATE = { stopped: ['Stopped', ''], idle: ['Ready', 'ok'], working: ['Working', 'warn'], permission: ['Needs you', 'bad'], dialog: ['Needs you', 'bad'], unknown: ['Running', ''] };
 const stateChip = (s, running) => { const [t, c] = running === false ? STATE.stopped : STATE[s] || STATE.unknown; return h('span', { class: 'tag code-state ' + c, 'data-state': running === false ? 'stopped' : s }, t); };
@@ -167,7 +170,7 @@ export default async function code(view) {
     const draw = (ps) => { const rows = ps.sessions; clear(list).append(...(rows.length ? rows.map((s) => sessionRow(p, s, reload)) : [empty('terminal', 'No sessions yet', 'Start one to talk to Claude Code in this folder.')])); };
     const menuBtn = h('md-icon-button', { 'aria-label': 'Project options' }, icon('more_horiz'));
     clear(el).append(h('div', { class: 'card high' }, h('div', { class: 'code-ph' }, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), h('div', { class: 'lead k-task' }, icon('code')), h('div', { style: 'flex:1 1 200px;min-width:0' }, h('div', { class: 'title-m' }, p.name), h('div', { class: 'mono muted', style: 'overflow-wrap:anywhere' }, p.path)),
-      h('md-filled-button', { onclick: () => newSessionDialog(p, st) }, icon('add'), 'New session'), menuBtn), list));
+      h('md-filled-button', { onclick: () => newSessionDialog(p, st) }, icon('add'), 'New session'), h('md-outlined-button', { onclick: () => pastDialog(p) }, icon('history'), 'Resume'), menuBtn), list));
     menu(menuBtn, [['Rename project', () => renameDialog('Rename project', p.name, (n) => api('/code/projects/' + p.id, { method: 'PATCH', body: { name: n } }), () => go('p/' + p.id))],
       ['Remove project', async () => { if (await confirmDialog('Remove this project?', 'Its running sessions are stopped and it disappears from here. The folder and the conversations on disk are not touched.', 'Remove')) { await guarded(() => api('/code/projects/' + p.id, { method: 'DELETE' }), 'Project removed'); go(''); } }]]);
     draw(p);
@@ -188,6 +191,15 @@ export default async function code(view) {
   async function newSessionDialog(p) {
     if (creating) return; creating = true;
     try { const j = await guarded(() => api(`/code/projects/${p.id}/sessions`, { method: 'POST', body: {} })); if (j) go('s/' + j.session.id); } finally { creating = false; }
+  }
+  /** Conversations Claude Code has on disk for this folder that are not sessions here: pick one to carry on with it (claude --resume). */
+  async function pastDialog(p) {
+    const j = await guarded(() => api(`/code/projects/${p.id}/past`)); if (!j) return;
+    const list = h('div', { class: 'list cc-past' }); const f = h('md-outlined-text-field', { label: 'Find a conversation', 'data-primary': '' });
+    const draw = () => { const q = String(f.value || '').toLowerCase(); const rows = j.conversations.filter((c) => c.title.toLowerCase().includes(q));
+      clear(list).append(...(rows.length ? rows.map((c) => h('button', { type: 'button', class: 'cc-pastrow', 'data-past': c.id, onclick: async () => { const x = await guarded(() => api(`/code/projects/${p.id}/resume`, { method: 'POST', body: { id: c.id } }), 'Resumed'); if (x) { close(); go('s/' + x.session.id); } } }, h('span', {}, c.title), h('span', { class: 'muted s' }, `${ago(c.at)} · ${bytes(c.size)}`))) : [h('p', { class: 'muted s' }, j.conversations.length ? 'No match.' : 'No other conversations in this folder.')])); };
+    f.addEventListener('input', draw); draw();
+    const { close } = dialog({ title: 'Resume a conversation', dismissable: true, content: h('div', { class: 'form' }, h('p', { class: 'muted s' }, 'Started in a terminal, or removed from this list earlier. If one is still open in a terminal, close it there first.'), j.conversations.length > 6 ? f : '', list), actions: [h('md-text-button', { onclick: () => close() }, 'Close')] });
   }
   function renameDialog(titleText, cur, call, done) {
     const f = h('md-outlined-text-field', { label: 'Name', value: cur, 'data-primary': '' });
@@ -261,6 +273,7 @@ export default async function code(view) {
     const base = ext ? '/code/external/' + sid : '/code/sessions/' + sid;
     const info = await guarded(() => api(ext ? base + '/info' : '/code/sessions/' + sid)); if (!info) { go(''); return; }
     const { session: s, project: p } = ext ? { session: { title: info.title, aiTitle: '', permissionMode: 'started outside the app', model: '' }, project: { id: '', name: info.name, path: info.path } } : info; if (!ext) lsSet(LAST, p.id);
+    let lastUsage = null; const ctxPct = (u) => Math.min(100, Math.round((u.context / (/1m/i.test(u.model || '') || u.context > 200000 ? 1e6 : 2e5)) * 100));
     let permSig = '', pendingCmd = null, title = s.aiTitle || s.title, running = false, scr = null, after = 0, view = 'chat', started = false, hidden = 0, stick = true;
     const msgs = h('div', { class: 'msgs code-msgs', role: 'log', 'aria-live': 'polite' }); const tools = new Map();
     const chipHost = h('div', { class: 'code-chips' }); const stateEl = h('span', {}); const infoEl = h('div', { class: 'muted s code-info' }); const titleEl = h('h2', { class: 'code-title' }, title);
@@ -289,32 +302,121 @@ export default async function code(view) {
     const sendBtn = h('md-filled-icon-button', { 'aria-label': 'Send', onclick: () => send() }, icon('arrow_upward'));
     const stopBtn = h('md-filled-tonal-icon-button', { 'aria-label': 'Stop Claude', title: 'Stop what Claude is doing (Esc)', hidden: true, onclick: async () => { await guarded(() => api(`${base}/${ext ? 'keys' : 'interrupt'}`, { method: 'POST', body: ext ? { keys: ['Escape'] } : {} })); poll(); } }, icon('stop'));
     const startBtn = h('md-filled-button', { onclick: async () => { await guarded(() => api(`/code/sessions/${sid}/start`, { method: 'POST', body: {} }), 'Starting…'); poll(); } }, icon('play_arrow'), 'Start session');
-    let cmds = []; const cmdBox = h('div', { class: 'code-cmds', role: 'listbox', 'aria-label': 'Commands', hidden: true });
+    let cmds = []; const cmdBox = h('div', { class: 'code-cmds', role: 'listbox', 'aria-label': 'Suggestions', id: 'codePick', hidden: true });
     api(`${base}/commands`).then((j) => { cmds = j.commands; }).catch(() => {});
-    const matches = () => { const v = ta.value; if (!v.startsWith('/') || /\s/.test(v)) return []; return cmds.filter((c) => c.name.startsWith(v.toLowerCase())).slice(0, 8); };
-    const drawCmds = () => { const m = matches(); cmdBox.hidden = !m.length || (m.length === 1 && m[0].name === ta.value); clear(cmdBox).append(...m.map((c) => h('button', { type: 'button', role: 'option', 'data-cmd': c.name, onclick: () => { ta.value = c.name + ' '; grow(); drawCmds(); ta.focus(); } }, h('b', {}, c.name), h('span', { class: 'muted' }, c.description)))); };
-    ta.addEventListener('input', drawCmds);
-    const modeChip = h('button', { type: 'button', class: 'code-pill', title: 'Permissions and model', hidden: true, onclick: () => settingsDialog() }); const hintEl = h('span', { class: 'code-hint' }, 'Enter to send · Shift+Enter for a new line');
-    const composer = h('div', { class: 'composer code-composer' }, strip, ta, h('div', { class: 'code-tools' }, pics.button, ext ? '' : modeChip, hintEl, h('span', { class: 'grow' }), stopBtn, sendBtn));
+    // One list above the message box for everything you can pick: "/" commands, "@" files, earlier prompts, permission mode, model, effort. Arrows move, Enter or Tab takes, Esc closes.
+    // An item: { name, desc?, on? (the current choice), take(viaEnter) }
+    let pick = null; const closePick = () => { pick = null; cmdBox.hidden = true; clear(cmdBox); ta.removeAttribute('aria-activedescendant'); };
+    function openPick(kind, items, i = 0, title = '') {
+      if (!items.length) { closePick(); return; } pick = { kind, items, i: Math.max(0, Math.min(i, items.length - 1)) }; cmdBox.hidden = false; cmdBox.dataset.kind = kind;
+      clear(cmdBox).append(title ? h('div', { class: 'cc-ptitle' }, title) : '', ...items.map((it, n) => h('button', { type: 'button', role: 'option', id: 'pk' + n, tabindex: -1, 'data-cmd': it.name, onmousedown: (e) => e.preventDefault(), onmousemove: () => { if (pick && pick.i !== n) { pick.i = n; markPick(false); } }, onclick: () => it.take(false) }, h('b', {}, it.name), it.desc ? h('span', { class: 'muted' }, it.desc) : '', it.on ? icon('check') : ''))); markPick();
+    }
+    function markPick(scroll = true) { [...cmdBox.querySelectorAll('[role=option]')].forEach((b, n) => { b.setAttribute('aria-selected', String(n === pick.i)); if (n === pick.i) { ta.setAttribute('aria-activedescendant', b.id); if (scroll) b.scrollIntoView({ block: 'nearest' }); } }); }
+    const setText = (v, at = v.length) => { ta.value = v; if (v) lsSet(KEY_D, v); else try { localStorage.removeItem(KEY_D); } catch { /* ignore */ } grow(); ta.setSelectionRange(at, at); drawShell(); };
+    const slashItems = () => { const v = ta.value.toLowerCase(); if (!v.startsWith('/') || /\s/.test(v)) return []; const q = v.slice(1); const pre = cmds.filter((c) => c.name.toLowerCase().startsWith(v)); const rest = q ? cmds.filter((c) => !pre.includes(c) && c.name.toLowerCase().includes(q)) : [];
+      return [...pre, ...rest].map((c) => ({ name: c.name, desc: c.description, take: (enter) => { closePick(); if (enter) { setText(c.name); send(); } else { setText(c.name + ' '); ta.focus(); } } })); };
+    let fileSeq = 0;
+    async function suggest() {
+      if (ta.value.startsWith('/') && !/\s/.test(ta.value)) { fileSeq++; openPick('slash', slashItems()); return; }
+      const at = ta.selectionStart; const m = /(?:^|\s)@([^\s@]*)$/.exec(ta.value.slice(0, at)); const mine = ++fileSeq;
+      if (!m) { closePick(); return; }
+      await new Promise((r) => setTimeout(r, 90)); if (mine !== fileSeq) return; let j; try { j = await api(`${base}/files?q=${encodeURIComponent(m[1])}`); } catch { return; } if (mine !== fileSeq) return;
+      openPick('file', j.files.map((f) => ({ name: f, take: () => { const from = at - m[1].length; const dir = f.endsWith('/'); setText(ta.value.slice(0, from) + f + (dir ? '' : ' ') + ta.value.slice(at), from + f.length + (dir ? 0 : 1)); closePick(); ta.focus(); if (dir) suggest(); } })));
+    }
+    ta.addEventListener('input', () => { histAt = -1; armed = 0; helpEl.hidden = true; drawShell(); suggest(); }); ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta && !touch) closePick(); }, 150));
+    // Earlier prompts (Up, Ctrl+R): what you sent in this folder from this browser, plus what this conversation shows.
+    const KEY_HIST = 'code-hist:' + p.path; let hist = []; try { hist = JSON.parse(lsGet(KEY_HIST) || '[]'); } catch { /* none */ } let histAt = -1, histDraft = '', armed = 0;
+    const remember = (t) => { if (!t || hist[0] === t) return; hist = [t, ...hist.filter((x) => x !== t)].slice(0, 100); lsSet(KEY_HIST, JSON.stringify(hist)); };
+    const recall = (d) => { const n = histAt + d; if (n >= hist.length || n < -1) return; if (histAt < 0) histDraft = ta.value; histAt = n; setText(n < 0 ? histDraft : hist[n]); };
+    const searchHist = () => { const q = ta.value.toLowerCase(); openPick('hist', hist.filter((x) => x.toLowerCase().includes(q)).slice(0, 40).map((x) => ({ name: x.split('\n')[0].slice(0, 200), take: () => { closePick(); setText(x); ta.focus(); } })), 0, 'Earlier prompts'); if (!pick) toast('No earlier prompts match.'); };
+    // "!" at the start is shell mode: the command runs directly, without Claude
+    const drawShell = () => { const sh = ta.value.startsWith('!'); composer.classList.toggle('shell', sh); hintEl.textContent = sh ? '! for shell mode' : armed ? 'Esc again to clear' : '? for shortcuts'; };
+    // status line under the box, like Claude Code's: permission mode on the left; model, effort and context on the right
+    const modeChip = h('button', { type: 'button', class: 'code-pill', title: 'Permission mode (Shift+Tab to cycle)', onclick: () => pickMode() }), modelChip = h('button', { type: 'button', class: 'cc-st', title: 'Model', onclick: () => pickModel() }), effortChip = h('button', { type: 'button', class: 'cc-st', title: 'Effort', onclick: () => pickEffort() }), ctxEl = h('span', { class: 'cc-st cc-ctx', hidden: true });
+    const hintEl = h('button', { type: 'button', class: 'code-hint', onclick: () => { helpEl.hidden = !helpEl.hidden; } }, '? for shortcuts');
+    const helpEl = h('div', { class: 'cc-help', hidden: true }, ...[['/', 'commands'], ['@', 'file paths'], ['!', 'shell mode'], ['Shift+Tab', 'cycle modes'], ['Esc', 'stop Claude'], ['Esc Esc', 'clear input, or rewind'], ['↑ ↓', 'earlier prompts'], ['Ctrl+R', 'search earlier prompts'], ['Ctrl+O', 'show or hide tool activity'], ['Ctrl+T', 'show or hide to-dos'], ['Shift+Enter', 'new line'], ['Tab', 'take the suggestion']].map(([k, d]) => h('div', {}, h('kbd', {}, k), ' ' + d)));
+    const composer = h('div', { class: 'composer code-composer' }, strip, h('span', { class: 'cc-prompt-sign', 'aria-hidden': 'true' }), ta, h('div', { class: 'code-tools' }, pics.button, stopBtn, sendBtn));
+    const statusBar = h('div', { class: 'cc-status', onmousedown: (e) => e.preventDefault() }, modeChip, hintEl, h('span', { class: 'grow' }), ext ? '' : modelChip, effortChip, ctxEl);
+    const slash = async (cmd) => { if (await guarded(() => api(`${base}/send`, { method: 'POST', body: { text: cmd } }))) { poll(); setTimeout(poll, 700); } };
+    const curMode = () => MODE_FROM_SCREEN(scr?.mode) || (ext ? '' : s.permissionMode) || '';
+    function pickMode() {
+      if (pick?.kind === 'mode') { closePick(); return; } if (ext) { key('BTab'); return; } const cur = curMode();
+      const list = st.modes; openPick('mode', list.map((m) => ({ name: MODE_NAMES[m] || m, on: m === cur, take: async () => { closePick(); if (m !== cur && await guarded(() => api(`${base}/mode`, { method: 'POST', body: { mode: m } }))) s.permissionMode = m; poll(); } })), list.indexOf(cur), 'Permission mode'); if (!touch) ta.focus();
+    }
+    function pickModel() {
+      if (pick?.kind === 'model') { closePick(); return; } const l = [['opus', 'Opus', 'Complex work and everyday tasks'], ['fable', 'Fable', 'The toughest challenges'], ['sonnet', 'Sonnet', 'Simpler tasks'], ['haiku', 'Haiku', 'Quick answers']];
+      openPick('model', l.map(([v, n, d]) => ({ name: n, desc: d, on: s.model === v, take: async () => { closePick(); if (s.model !== v && await guarded(() => api(`${base}/model`, { method: 'POST', body: { model: v } }), 'Switching model…')) s.model = v; poll(); } })), l.findIndex((x) => x[0] === s.model), 'Model'); if (!touch) ta.focus();
+    }
+    function pickEffort() {
+      if (pick?.kind === 'effort') { closePick(); return; } const l = ['low', 'medium', 'high', 'xhigh', 'max']; const cur = effortNow();
+      openPick('effort', l.map((v, n) => ({ name: v, desc: n === 0 ? 'Fastest' : n === 4 ? 'Smartest, slowest' : '', on: v === cur, take: () => { closePick(); shownEffort = v; slash('/effort ' + v); drawStatus(); } })), l.indexOf(cur), 'Effort'); if (!touch) ta.focus();
+    }
+    let shownEffort = ''; const effortNow = () => scr?.effort || shownEffort || lastUsage?.meta?.effort || '';
+    function drawStatus() {
+      const m = curMode(); statusBar.dataset.mode = m; modeChip.textContent = MODE_LINE[m] || 'permissions'; modeChip.hidden = !m;
+      modelChip.textContent = s.model || lastUsage?.model || 'default model'; const e = effortNow(); effortChip.hidden = !e; effortChip.textContent = e;
+      const u = lastUsage; const pct = u ? ctxPct(u) : 0; ctxEl.hidden = pct < 60; ctxEl.textContent = `${100 - pct}% context left`; ctxEl.classList.toggle('hot', pct >= 85);
+    }
 
     async function send(text) {
       text = (text ?? ta.value).trim(); if (!text && !files.length) return;
       if (files.some((f) => !f.path && !f.error)) { toast('Still uploading — one moment.', { error: true }); return; }
-      const ok = files.filter((f) => f.path); if (!text && !ok.length) { files = []; drawFiles(); return; } sendBtn.disabled = true;
+      const ok = files.filter((f) => f.path); if (!text && !ok.length) { files = []; drawFiles(); return; } sendBtn.disabled = true; const typed = text, sentFiles = files;
+      // The box empties at once: what you type while this one is on its way is the next message. If sending fails, the text comes back.
+      closePick(); setText(''); files = []; drawFiles(); histAt = -1; armed = 0; drawShell(); stick = true;
       try {
         let full = text; for (const f of ok) full = `${full}${full ? '\n' : ''}@${f.path}`;
         const sent = await api(`${base}/send`, { method: 'POST', body: { text: full } }); if (sent?.queued) poll(); if (/^\/clear\s*$/.test(full.trim())) { skipClearNote = true; addMsg({ t: 'note', id: 'clear-' + Date.now(), ts: '', text: 'Conversation cleared', kind: 'compact' }); }   // show the separator now, not only once the next message creates the new conversation file
-        pendingCmd = full.startsWith('/') ? { cmd: full.split('\n')[0].trim(), at: Date.now() } : null; ta.value = ''; try { localStorage.removeItem(KEY_D); } catch { /* ignore */ } grow(); files = []; drawFiles(); cmdBox.hidden = true; stick = true; poll(); setTimeout(poll, 250); setTimeout(poll, 700);
-      } catch (e) { toast(e.message, { error: true }); } finally { sendBtn.disabled = false; ta.focus({ preventScroll: true }); }
+        pendingCmd = full.startsWith('/') ? { cmd: full.split('\n')[0].trim(), at: Date.now() } : null; remember(typed); poll(); setTimeout(poll, 250); setTimeout(poll, 700);
+      } catch (e) { toast(e.message, { error: true }); setText([typed, ta.value].filter(Boolean).join('\n')); files = [...sentFiles, ...files]; drawFiles(); } finally { sendBtn.disabled = false; ta.focus({ preventScroll: true }); }
     }
     async function fetchUpload(im) { const bytes = Uint8Array.from(atob(im.data), (c) => c.charCodeAt(0)); return api(`/code/sessions/${sid}/upload?name=${encodeURIComponent(im.name)}`, { method: 'POST', raw: bytes }); }
-    ta.addEventListener('keydown', (e) => { if (e.key === 'Tab' && !e.shiftKey && !ta.value && suggestion) { e.preventDefault(); ta.value = suggestion; ta.dispatchEvent(new Event('input')); ta.setSelectionRange(ta.value.length, ta.value.length); return; } if (e.key === 'Tab' && !cmdBox.hidden) { e.preventDefault(); const m = matches(); if (m[0]) { ta.value = m[0].name + ' '; drawCmds(); } return; } if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); const m = matches(); if (m.length && !m.some((c) => c.name === ta.value.trim())) { ta.value = m[0].name + ' '; drawCmds(); return; } cmdBox.hidden = true; send(); } });
-    const key = async (...keys) => { await guarded(() => api(`${base}/keys`, { method: 'POST', body: { keys } })); poll(); };
+    ta.addEventListener('keydown', (e) => {
+      if (e.isComposing) return; const eat = () => { e.preventDefault(); e.stopPropagation(); }; const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (pick && plain) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { eat(); pick.i = (pick.i + (e.key === 'ArrowDown' ? 1 : -1) + pick.items.length) % pick.items.length; markPick(); return; }
+        if (e.key === 'Enter' || e.key === 'Tab') { eat(); pick.items[pick.i].take(e.key === 'Enter'); return; }
+        if (e.key === 'Escape') { eat(); closePick(); return; }
+      }
+      if (e.key === 'Tab' && e.shiftKey) { eat(); closePick(); key('BTab'); return; }
+      if (e.key === 'Tab' && plain && !ta.value && suggestion) { eat(); setText(suggestion); return; }
+      if (e.key === '?' && !ta.value && !e.ctrlKey && !e.metaKey) { eat(); helpEl.hidden = !helpEl.hidden; return; }
+      if (e.key === 'Escape') { eat(); escape(); return; }
+      if (e.key === 'ArrowUp' && plain && !ta.value.slice(0, ta.selectionStart).includes('\n') && hist.length) { eat(); recall(1); return; }
+      if (e.key === 'ArrowDown' && plain && histAt >= 0 && !ta.value.slice(ta.selectionEnd).includes('\n')) { eat(); recall(-1); return; }
+      if (e.key === 'Enter' && plain && ta.value[ta.selectionStart - 1] === '\\' && ta.selectionStart === ta.selectionEnd) { eat(); const at = ta.selectionStart; setText(ta.value.slice(0, at - 1) + '\n' + ta.value.slice(at), at); return; }   // "\" then Enter: a new line
+      if (e.key === 'Enter' && !e.shiftKey) { eat(); send(); }
+    });
+    /** Esc, as in Claude Code: stops Claude; otherwise twice clears the box, or on an empty box opens /rewind. */
+    let escAt = 0;
+    function escape() {
+      if (!helpEl.hidden) { helpEl.hidden = true; return; }
+      if (scr?.state === 'working') { stopBtn.click(); return; }
+      const twice = Date.now() - escAt < 900; escAt = twice ? 0 : Date.now();
+      if (ta.value) { if (twice) { remember(ta.value.trim()); setText(''); } armed = twice ? 0 : 1; drawShell(); if (armed) setTimeout(() => { armed = 0; drawShell(); }, 900); } else if (twice && running) slash('/rewind');
+    }
+    let keyLine = Promise.resolve(); const press = (body, path = 'keys') => { keyLine = keyLine.then(() => guarded(() => api(`${base}/${path}`, { method: 'POST', body }))).then(() => { poll(); }); return keyLine; };   // one after the other, so fast typing keeps its order
+    const key = (...keys) => press({ keys });
+    const MENU_KEYS = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'Enter', Tab: 'Tab', Escape: 'Escape', Backspace: 'BSpace' };
     // Keyboard: Enter answers whatever Claude is asking (the highlighted option / the dialog), "/" jumps to the message box.
     if (window.__codeKeys) document.removeEventListener('keydown', window.__codeKeys, true);
     window.__codeKeys = (e) => {
-      if (!msgs.isConnected || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('md-dialog[open], md-menu[open]')) return;
+      if (!msgs.isConnected || e.isComposing || document.querySelector('md-dialog[open], md-menu[open]')) return;
+      if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && view === 'chat') { const fn = { o: () => onlyBtn.click(), t: () => { todosOpen = !todosOpen; lsSet('code-todos', todosOpen ? '1' : '0'); drawTodos(); }, r: document.activeElement === ta ? searchHist : null }[e.key.toLowerCase()]; if (fn) { e.preventDefault(); e.stopPropagation(); fn(); } return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.composedPath()[0]; const field = t?.tagName && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || /^MD-(OUTLINED|FILLED)-(TEXT-FIELD|SELECT)$/.test(t.tagName));
+      const onButton = !field && t?.closest?.('button, a, summary, md-text-button, md-filled-button, md-outlined-button, md-filled-tonal-button, md-icon-button, md-menu-item');
+      // A Claude Code menu is open: keys go to it, exactly as in the terminal (letters too, for its search box)
+      if (view === 'chat' && scr?.state === 'dialog' && !pick && (t === ta ? !ta.value : !field) && !(onButton && (e.key === 'Enter' || e.key === 'Tab' || e.key === ' '))) {
+        const k = e.key === 'Tab' && e.shiftKey ? 'BTab' : MENU_KEYS[e.key];
+        if (k) { e.preventDefault(); e.stopPropagation(); key(k); return; }
+        if (e.key.length === 1) { e.preventDefault(); e.stopPropagation(); press({ data: e.key }, 'input'); return; }
+      }
+      if (view === 'chat' && scr?.state === 'permission' && !pick && (t === ta ? !ta.value : !field)) {
+        const o = scr.permission.options.find((x) => x.key === e.key); if (o) { e.preventDefault(); e.stopPropagation(); permBox.querySelector(`[data-opt="${o.key}"]`)?.click(); return; }
+        if (['ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); key(MENU_KEYS[e.key]); return; }
+      }
+      if (e.key === 'Escape' && !field && view === 'chat' && scr?.state === 'working') { e.preventDefault(); e.stopPropagation(); stopBtn.click(); return; }
       if (e.key === 'Enter' && !e.shiftKey) {
         if (scr?.state !== 'permission' && scr?.state !== 'dialog') return;
         if (field && t !== ta) return; if (t === ta && ta.value.trim()) return;      // typing a message: Enter sends it as usual
@@ -331,12 +433,12 @@ export default async function code(view) {
     const act = (label, ic, fn, cls = 'md-outlined-button') => h(cls, { onclick: fn, class: 'desk-only', 'aria-label': label, title: label }, icon(ic), h('span', { class: 'lbl' }, label));   // (the label is hidden on phones: icon only)
     const headBtns = h('div', { class: 'code-head-btns' });
     const MODE_NAMES = { manual: 'Manual — ask for everything', acceptEdits: 'Accept edits automatically', auto: 'Auto — Claude judges risk', plan: 'Plan only — no changes', dontAsk: "Don't ask", bypassPermissions: 'Bypass permissions (no prompts)' };
-    const MODE_SHORT = { manual: 'Ask first', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', dontAsk: "Don't ask", bypassPermissions: 'Bypass' };
+    const MODE_LINE = { manual: 'manual mode on', acceptEdits: 'accept edits on', auto: 'auto mode on', plan: 'plan mode on', dontAsk: "don't ask on", bypassPermissions: 'bypass permissions on' };   // the words Claude Code uses
     const MODE_FROM_SCREEN = (m) => { m = String(m || ''); return /accept edits/.test(m) ? 'acceptEdits' : /plan/.test(m) ? 'plan' : /auto/.test(m) ? 'auto' : /manual/.test(m) ? 'manual' : /bypass/.test(m) ? 'bypassPermissions' : /ask/.test(m) ? 'dontAsk' : ''; };
     function settingsDialog() {
       const cur = MODE_FROM_SCREEN(scr?.mode) || s.permissionMode || 'manual';
       const mode = h('md-outlined-select', { label: 'Permissions' }, ...st.modes.filter((m) => m !== 'bypassPermissions' || st.allowBypass).map((m) => h('md-select-option', { value: m, selected: m === cur || undefined }, h('div', { slot: 'headline' }, MODE_NAMES[m] || m))));
-      const known = [['', 'Keep current'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']];
+      const known = [['', 'Keep current'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable'], ['haiku', 'Haiku']];
       const model = h('md-outlined-select', { label: 'Model' }, ...known.map(([v, l]) => h('md-select-option', { value: v, selected: v === '' || undefined }, h('div', { slot: 'headline' }, l + (v === '' && s.model ? ` (${s.model})` : '')))));
       const { close } = dialog({ title: 'Session settings', content: h('div', { class: 'form' }, mode, model, h('div', { class: 'help' }, 'Applied to the running session right away, the same way you would in the terminal (Shift+Tab for permissions, /model for the model). Claude must be idle (not waiting for an answer).')),
         actions: [h('md-text-button', { onclick: () => close() }, 'Cancel'), h('md-filled-button', { onclick: async () => {
@@ -349,24 +451,39 @@ export default async function code(view) {
     const detailsBtn = () => act('Details', 'info', async () => { await usageInfo(); showDetails(); });
     const drawHead = () => { if (ext) { clear(headBtns).append(chip(running ? 'On this computer' : 'Ended'), detailsBtn()); return; } clear(headBtns).append(detailsBtn(), running ? act('Settings', 'tune', settingsDialog) : '', running ? act('Stop', 'stop', async () => { if (await confirmDialog('Stop this session?', 'The tmux session ends. Start it again later and the conversation resumes.', 'Stop')) { await guarded(() => api(`/code/sessions/${sid}/stop`, { method: 'POST' }), 'Stopped'); poll(); } }) : startBtn,
       h('md-icon-button', { id: 'sessMenu', 'aria-label': 'More' }, icon('more_horiz')));
-      menu(headBtns.querySelector('#sessMenu'), [...(phone.matches && running ? [['Settings', settingsDialog], ['Stop session', stopSession]] : []), ['Restart', async () => { await guarded(() => api(`/code/sessions/${sid}/restart`, { method: 'POST' }), 'Restarted'); poll(); }], ['Rename', () => renameDialog('Rename session', title, (n) => api('/code/sessions/' + sid, { method: 'PATCH', body: { title: n } }), () => { titleEl.textContent = title = ''; location.reload(); })],
+      menu(headBtns.querySelector('#sessMenu'), [...(phone.matches && running ? [['Settings', settingsDialog], ['Stop session', stopSession]] : []), ['Restart', async () => { await guarded(() => api(`/code/sessions/${sid}/restart`, { method: 'POST' }), 'Restarted'); poll(); }], ['Resume another conversation', () => pastDialog(p)], ['Rename', () => renameDialog('Rename session', title, (n) => api('/code/sessions/' + sid, { method: 'PATCH', body: { title: n } }), () => { titleEl.textContent = title = ''; location.reload(); })],
         ['Delete session', async () => { if (await confirmDialog('Delete this session?', 'It is stopped and removed from the list. The conversation file stays on disk.', 'Delete')) { await guarded(() => api('/code/sessions/' + sid, { method: 'DELETE' }), 'Deleted'); go('p/' + p.id); } }]]); };
     // "Replies only": hides tool cards, thinking, slash commands and their output (remembered per session in this browser)
     let emptyReady = false;   // set once the chat's empty-state element exists
-    const KEY_H = 'code-replies-only:' + sid; let only = lsGet(KEY_H) !== '0';   // replies only unless this session was switched to "All activity"
+    const KEY_H = 'code-replies-only:' + sid; let only = lsGet(KEY_H) === '1';   // everything Claude does is shown, as in Claude Code, unless this session was switched to "Replies only"
     const onlyBtn = h('button', { class: 'code-only', type: 'button', title: 'Show only Claude\'s replies and your messages — hide tool calls, thinking and commands', onclick: () => { only = !only; lsSet(KEY_H, only ? '1' : '0'); drawOnly(); } });
     const drawOnly = () => { onlyBtn.setAttribute('aria-pressed', String(only)); clear(onlyBtn).append(icon(only ? 'visibility_off' : 'visibility'), h('span', { class: 'lbl' }, only ? 'Replies only' : 'All activity')); onlyBtn.setAttribute('aria-label', only ? 'Replies only (tap to show all activity)' : 'All activity (tap for replies only)'); msgs.classList.toggle('replies-only', only); fillUp(); if (emptyReady) updateEmpty(); if (stick) msgs.scrollTop = msgs.scrollHeight; };
-    const seg = h('div', { class: 'seg' }); const drawSeg = () => clear(seg).append(...[['chat', 'Conversation'], ['term', 'Terminal']].map(([v, l]) => h('button', { 'aria-pressed': String(view === v), 'data-view': v, onclick: () => { view = v; drawSeg(); layout(); if (v === 'term') termShow(); else { stick = true; jump.hidden = true; msgs.scrollTop = msgs.scrollHeight; requestAnimationFrame(() => { if (stick && view === 'chat') msgs.scrollTop = msgs.scrollHeight; }); } } }, l))); drawSeg();
-    const workEl = h('div', { class: 'code-working', role: 'status', hidden: true }, h('span', { class: 'spark' }, '✻'), h('span', { class: 'wlabel' }, 'Working…'));
+    const seg = h('div', { class: 'seg' }); const drawSeg = () => clear(seg).append(...[['chat', 'Conversation'], ['diff', 'Changes'], ['term', 'Terminal']].map(([v, l]) => h('button', { 'aria-pressed': String(view === v), 'data-view': v, onclick: () => { view = v; drawSeg(); layout(); if (v === 'term') termShow(); else if (v === 'diff') loadChanges(); else { stick = true; jump.hidden = true; msgs.scrollTop = msgs.scrollHeight; requestAnimationFrame(() => { if (stick && view === 'chat') msgs.scrollTop = msgs.scrollHeight; }); } } }, l, v === 'diff' && changed?.files.length ? h('span', { class: 'cc-stat' }, h('span', { class: 'add' }, '+' + kfmt(changed.added)), h('span', { class: 'del' }, '−' + kfmt(changed.removed))) : ''))); let changed = null; drawSeg();
+    const workEl = h('div', { class: 'code-working', role: 'status', hidden: true }, h('span', { class: 'cc-spark', 'aria-hidden': 'true' }), h('span', { class: 'wlabel' }, 'Working…'), h('button', { type: 'button', class: 'cc-int', onclick: () => stopBtn.click() }, 'esc to interrupt'));
     const jump = h('button', { type: 'button', class: 'code-jump', hidden: true, 'aria-label': 'Jump to latest', title: 'Jump to latest', onclick: () => { stick = true; msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' }); } }, icon('keyboard_arrow_down'));
     const chatPane = h('div', { class: 'code-chat' }, h('div', { class: 'code-msgs-wrap' }, msgs, jump), workEl, permBox);
     const termPane = h('div', { class: 'code-term' }, termHost, termKeys);
     for (const [l, k] of [['Esc', 'Escape'], ['Tab', 'Tab'], ['⇧Tab', 'BTab'], ['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Ctrl+C', 'C-c'], ['Enter', 'Enter']]) termKeys.append(h('md-outlined-button', { 'data-key': k, onclick: () => { termPress(k); } }, l));   // (phones have no Esc/arrow keys; hidden on devices with a real keyboard)
-    const quick = h('div', { class: 'code-quick' }, ...[['Interrupt', 'stop', () => key('Escape')], ['Cycle mode', 'sync', () => key('BTab')], ['/ Commands', 'terminal', () => { ta.value = '/'; ta.focus(); drawCmds(); }]].map(([l, ic, fn]) => h('md-assist-chip', { label: l, onclick: fn })));
-    const layout = () => { chatPane.hidden = view !== 'chat'; termPane.hidden = view !== 'term'; composer.hidden = view !== 'chat' || !running; quick.hidden = view !== 'chat' || !running; if (view !== 'chat' || !running) cmdBox.hidden = true; startNote.hidden = running; if (view === 'term') requestAnimationFrame(() => termShow()); };
-    const startNote = h('div', { class: 'card code-stopped' }, h('b', {}, 'This session is stopped.'), h('span', { class: 'muted' }, ' Start it to continue the conversation — everything said so far is kept.'));
-    clear(el).append(h('div', { class: 'card high code-session-head' }, h('div', { class: 'code-ph' }, h('md-icon-button', { 'aria-label': 'Back to ' + p.name, onclick: () => go(ext ? '' : 'p/' + p.id) }, icon('arrow_back')), h('div', { style: 'flex:1 1 180px;min-width:0' }, titleEl, h('div', { class: 'muted s code-meta' }, p.name + ' · ' + (s.permissionMode || 'default permissions') + (s.model ? ' · ' + s.model : ''))), h('div', { class: 'code-head-right' }, stateEl, chipHost, seg, onlyBtn, headBtns))),
-      chatPane, termPane, startNote, quick, cmdBox, composer, pics.input); drawHead(); layout(); drawOnly();
+    // Uncommitted changes in the project (git), file by file
+    const diffPane = h('div', { class: 'cc-changes', hidden: true }); let changesAt = 0, changesSig = '';
+    async function loadChanges() {
+      changesAt = Date.now(); let c; try { c = await api(`${base}/changes`); } catch (e) { if (view === 'diff' && !changed) clear(diffPane).append(h('div', { class: 'err' }, e.message)); return; }
+      const sig = JSON.stringify(c); if (sig === changesSig) return; changesSig = sig; changed = c; drawSeg(); const openNow = new Set([...diffPane.querySelectorAll('details')].filter((d) => !d.open).map((d) => d.dataset.path)), top = diffPane.scrollTop;
+      clear(diffPane).append(h('div', { class: 'cc-chead' }, !c.repo ? 'This folder is not a git repository, so changes are not tracked.' : c.files.length ? [h('b', {}, `${c.files.length + c.more} file${c.files.length + c.more === 1 ? '' : 's'} changed`), h('span', { class: 'cc-stat' }, h('span', { class: 'add' }, '+' + c.added), h('span', { class: 'del' }, '−' + c.removed)), c.branch ? h('span', { class: 'cc-dim' }, 'on ' + c.branch) : ''] : `No uncommitted changes${c.branch ? ' on ' + c.branch : ''}.`),
+        ...c.files.map((f, n) => { const d = f.patch?.hunks.length ? diffRows(f.patch) : null; const shown = f.patch ? f.patch.hunks.reduce((k, x) => k + x.lines.filter((l) => l[0] !== ' ').length, 0) : 0;
+          return h('details', { class: 'cc-file', 'data-path': f.path, open: n < 20 && !openNow.has(f.path) }, h('summary', {}, h('span', { class: 'cc-path' }, f.path), f.status !== 'modified' ? h('span', { class: 'cc-dim' }, f.status) : '', h('span', { class: 'cc-stat' }, f.added ? h('span', { class: 'add' }, '+' + f.added) : '', f.removed ? h('span', { class: 'del' }, '−' + f.removed) : '')), d ? d.pre : h('div', { class: 'cc-dim cc-nodiff' }, f.binary ? 'Not shown (binary, large, or nothing to compare)' : 'Empty file'), shown < f.added + f.removed ? h('div', { class: 'cc-more cc-nodiff' }, `… +${f.added + f.removed - shown} more changed lines`) : ''); }), c.more ? h('div', { class: 'cc-dim' }, `…and ${c.more} more files.`) : '');
+      diffPane.scrollTop = top;
+    }
+    // Claude's to-do list, above the message box while anything on it is open
+    const todoEl = h('div', { class: 'cc-todobox', hidden: true }); let todosOpen = lsGet('code-todos') !== '0', todoSig = '';
+    function drawTodos() {
+      const l = lastUsage?.meta?.todos || []; const n = (x) => l.filter((t) => t.status === x).length; const open = l.length - n('completed'); todoEl.hidden = !open || view !== 'chat' || !running; const sig = JSON.stringify([l, todosOpen]); if (sig === todoSig) return; todoSig = sig;
+      clear(todoEl).append(h('button', { type: 'button', class: 'cc-todohead', 'aria-expanded': String(todosOpen), title: 'Ctrl+T', onclick: () => { todosOpen = !todosOpen; lsSet('code-todos', todosOpen ? '1' : '0'); drawTodos(); } }, h('b', {}, `${l.length} task${l.length === 1 ? '' : 's'}`), ` (${n('completed')} done, ${n('in_progress')} in progress, ${n('pending')} open)`, icon(todosOpen ? 'keyboard_arrow_down' : 'keyboard_arrow_up')), todosOpen ? todoList(l) : '');
+    }
+    const layout = () => { chatPane.hidden = view !== 'chat'; termPane.hidden = view !== 'term'; diffPane.hidden = view !== 'diff'; composer.hidden = statusBar.hidden = view !== 'chat' || !running; if (view !== 'chat' || !running) { closePick(); helpEl.hidden = true; } drawTodos(); startNote.hidden = running; if (view === 'term') requestAnimationFrame(() => termShow()); };
+    let metaEl; const startNote = h('div', { class: 'card code-stopped' }, h('b', {}, 'This session is stopped.'), h('span', { class: 'muted' }, ' Start it to continue the conversation — everything said so far is kept.'));
+    clear(el).append(h('div', { class: 'card high code-session-head' }, h('div', { class: 'code-ph' }, h('md-icon-button', { 'aria-label': 'Back to ' + p.name, onclick: () => go(ext ? '' : 'p/' + p.id) }, icon('arrow_back')), h('div', { style: 'flex:1 1 180px;min-width:0' }, titleEl, metaEl = h('div', { class: 'muted s code-meta' }, p.name)), h('div', { class: 'code-head-right' }, stateEl, chipHost, seg, onlyBtn, headBtns))),
+      chatPane, diffPane, termPane, startNote, todoEl, cmdBox, composer, statusBar, helpEl, pics.input); drawHead(); layout(); drawOnly();
 
     // rendering the conversation
     const near = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
@@ -382,31 +499,8 @@ export default async function code(view) {
       msgs.addEventListener('keydown', (e) => { if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) release(); });
       msgs.addEventListener('scroll', () => { const t = msgs.scrollTop; if (t < lastTop - 2 && !atEnd()) stick = false; else if (atEnd()) stick = true; lastTop = t; jump.hidden = stick; }, { passive: true }); }
     const projPath = (p.path || '').replace(/\/$/, '');
-    const rel = (f) => (projPath && String(f).startsWith(projPath + '/') ? String(f).slice(projPath.length + 1) : String(f));
-    const fileOf = (i) => rel(String(i.file_path || i.path || i.notebook_path || ''));
-    const toolBody = (b) => { const i = b.input || {}; const n = b.name;
-      if (n === 'Bash') return h('pre', { class: 'code-pre' }, i.command || '');
-      if (n === 'Edit' || n === 'MultiEdit') { const eds = n === 'Edit' ? [i] : i.edits || []; return h('div', {}, eds.slice(0, 6).map((e) => h('pre', { class: 'code-pre diff' }, ...String(e.old_string ?? '').split('\n').slice(0, 40).map((l) => h('div', { class: 'del' }, '- ' + l)), ...String(e.new_string ?? '').split('\n').slice(0, 40).map((l) => h('div', { class: 'add' }, '+ ' + l))))); }
-      if (n === 'Write') return h('pre', { class: 'code-pre' }, String(i.content ?? '').split('\n').slice(0, 60).join('\n'));
-      if (n === 'TodoWrite') return h('ul', { class: 'code-todos' }, (i.todos || []).map((t) => h('li', { class: t.status }, icon(t.status === 'completed' ? 'check_box' : t.status === 'in_progress' ? 'timelapse' : 'check_box_outline_blank'), ' ' + (t.content || ''))));
-      if (['Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'NotebookEdit', 'Agent', 'Task'].includes(n) && !i.prompt) return h('div', { class: 'code-kv-list' }, Object.entries(i).filter(([, v]) => v !== '' && v != null).slice(0, 8).map(([k, v]) => h('div', {}, h('span', { class: 'k' }, k.replace(/_/g, ' ')), h('span', { class: 'v' }, rel(typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 300)))));
-      return h('pre', { class: 'code-pre' }, JSON.stringify(i, null, 2).slice(0, 2500)); };
-    const toolSummary = (b) => { const i = b.input || {}; return b.name === 'Bash' ? String(i.description || i.command || '').split('\n')[0] : fileOf(i) || i.pattern || i.query || i.url || i.description || i.prompt?.slice?.(0, 80) || ''; };
-    /** A tool's result: the real diff for edits (with line numbers and context), otherwise its text; with a note when Claude Code cut it short or it was interrupted. */
-    const resultEl = (m) => {
-      const box = h('div', {});
-      if (m.patch?.hunks?.length) {
-        const pre = h('pre', { class: 'code-pre diff' });
-        for (const hk of m.patch.hunks) { pre.append(h('div', { class: 'hunk' }, `@@ line ${hk.newStart} @@`)); let o = hk.oldStart, nn = hk.newStart;
-          for (const l of hk.lines) { const c = l[0]; let num; if (c === '-') num = o++; else if (c === '+') num = nn++; else { num = nn++; o++; } pre.append(h('div', { class: c === '+' ? 'add' : c === '-' ? 'del' : 'ctx' }, h('span', { class: 'ln' }, String(num)), h('span', { class: 'sg' }, c === '+' || c === '-' ? c : ' '), l.slice(1))); }
-        }
-        box.append(h('div', { class: 'code-diffstat' }, h('span', { class: 'add' }, '+' + m.patch.added), ' ', h('span', { class: 'del' }, '−' + m.patch.removed), m.patch.file ? h('span', { class: 'mono muted' }, ' ' + rel(m.patch.file)) : ''), pre);
-      } else box.append(h('pre', { class: 'code-pre' + (m.isError ? ' err' : '') }, m.text.length > 3000 ? m.text.slice(0, 3000) + '\n…' : m.text || '(no output)'));
-      const rp = pictureRow(picturePaths(m.text.slice(0, 4000))); if (rp) box.append(rp);
-      const notes = [m.interrupted && 'Interrupted', (m.text.length > 3000 || m.truncated) && `Output shortened (${kfmt(m.truncated || m.text.length)} characters in all) — the terminal view has the rest`].filter(Boolean);
-      if (notes.length) box.append(h('div', { class: 'code-rnote muted s' }, notes.join(' · ')));
-      return box;
-    };
+    const rel = (f) => (projPath && String(f).startsWith(projPath + '/') ? String(f).slice(projPath.length + 1) : projPath.startsWith('/private/') && String(f).startsWith(projPath.slice(8) + '/') ? String(f).slice(projPath.length - 7) : String(f));   // (macOS: /var is /private/var)
+    const toolCard = toolCards({ rel, pictures: (...t) => pictureRow(picturePaths(...t)) });
     const copy = async (text, btn) => { try { await navigator.clipboard.writeText(text); } catch { const t = h('textarea', {}); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); } catch { /* ignore */ } t.remove(); } const old = btn.firstChild; btn.replaceChildren(icon('check')); setTimeout(() => btn.replaceChildren(old), 1200); };
     /** Copy buttons: one on every code block, one on the whole reply (appears on hover). */
     function decorate(el, text) {
@@ -416,15 +510,17 @@ export default async function code(view) {
     function addMsg(m, into = msgs) {
       if (m.t === 'title') { if (into !== msgs) return; title = m.title; titleEl.textContent = title; return; }
       if (m.t === 'mode') return;
-      if (m.t === 'user') return void into.append(h('div', { class: 'bubble me code-user' + (m.command ? ' cmd' : '') }, m.command ? h('code', {}, m.text) : userBody(m.text)));
+      if (m.t === 'user') { if (into === msgs && started) remember(m.command === '!' ? '!' + m.text.slice(2) : m.text); return void into.append(h('div', { class: 'bubble me code-user' + (m.command === '!' ? ' sh' : m.command ? ' cmd' : '') }, m.command ? h('code', {}, m.command === '!' ? m.text.slice(2) : m.text) : userBody(m.text))); }
+      if (m.t === 'note' && m.kind === 'output') { const last = into.lastElementChild; if (last?.classList.contains('code-cmdout')) last.remove(); pendingCmd = null; const all = m.text.split('\n'); const pre = h('pre', { class: 'cc-pre plain' }, all.slice(0, 14).join('\n')); const more = all.length > 14 ? h('button', { type: 'button', class: 'cc-more', onclick: () => { pre.textContent = m.text; more.remove(); } }, `… +${all.length - 14} lines`) : ''; return void into.append(h('div', { class: 'cc-elbow cc-out' }, h('div', { class: 'cc-body' }, pre, more))); }
+      if (m.t === 'note' && m.kind === 'recap') return void into.append(h('div', { class: 'cc-recap' }, h('b', {}, 'Recap: '), m.text));
       if (m.t === 'note' && m.kind === 'compact') return void into.append(h('div', { class: 'code-compact', role: 'separator' }, h('span', { class: 'wave' }), h('span', { class: 'lbl' }, icon(/clear/i.test(m.text) ? 'cleaning_services' : 'compress'), m.text || 'Conversation compacted'), h('span', { class: 'wave' })));
       if (m.t === 'note') return void into.append(h('div', { class: 'code-note' }, m.text));
       if (m.t === 'assistant') for (const b of m.blocks) {
         if (b.type === 'text') { const el = h('div', { class: 'bubble bot code-bot' }, md(b.text)); decorate(el, b.text); const pr = pictureRow(picturePaths(b.text)); if (pr) el.append(pr); into.append(el); }
         else if (b.type === 'thinking') into.append(h('details', { class: 'code-think' }, h('summary', {}, 'Thinking'), h('div', { class: 'muted' }, md(b.text))));
-        else { const out = h('div', { class: 'code-out' }); const card = h('details', { class: 'code-tool pending', 'data-tool': b.name }, h('summary', {}, h('span', { class: 'code-dot' }), h('b', {}, b.name), h('span', { class: 'mono muted code-tsum' }, toolSummary(b).slice(0, 140)), icon('keyboard_arrow_down')), toolBody(b), out); const ip = pictureRow(picturePaths(fileOf(b.input || {}), b.name === 'Bash' ? '' : JSON.stringify(b.input || {}).replace(/\\n/g, ' ').slice(0, 1500))); tools.set(b.id, out); if (orphans.has(b.id)) { out.append(orphans.get(b.id)); orphans.delete(b.id); } if (b.name === 'TodoWrite') card.open = true; into.append(card); if (ip) into.append(ip); }
+        else { const card = toolCard(b); tools.set(b.id, card); if (orphans.has(b.id)) { card.result(orphans.get(b.id)); orphans.delete(b.id); } into.append(card); }
       }
-      if (m.t === 'result') { const out = tools.get(m.toolUseId); const node = resultEl(m); if (out) { out.append(node); const d = out.closest('details'); d?.classList.remove('pending'); if (m.isError) d?.classList.add('error'); if (m.patch && d?.dataset.tool !== 'Write') out.previousElementSibling?.classList.add('superseded'); if (m.meta && !d?.querySelector('.code-tsum + .code-tmeta')) d?.querySelector('summary .code-tsum')?.after(h('span', { class: 'code-tmeta' }, m.meta)); } else orphans.set(m.toolUseId, node); }   // its tool call is further up: shown when that part is loaded
+      if (m.t === 'result') { const card = tools.get(m.toolUseId); if (card) card.result(m); else orphans.set(m.toolUseId, m); }   // its tool call is further up: shown when that part is loaded
     }
     // messages still waiting for Claude to finish: dotted outline (like a scheduled iMessage) at the end of the chat until they go in
     const queueEl = h('div', { class: 'code-queue' }); let queueSig = '';
@@ -446,20 +542,22 @@ export default async function code(view) {
       sendBtn.addEventListener('click', send); f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); send(); } });
       card.append(row); setTimeout(() => { row.scrollIntoView({ block: 'nearest' }); f.focus(); }, 60);
     }
+    let wasState = '';
     function drawLive(l) {
       const wasRunning = running; running = l.running; scr = l.screen; setSuggestion(l.screen?.state === 'idle' ? l.screen.suggestion : ''); if (running && !wasRunning && view === 'chat' && !touch) setTimeout(() => ta.focus({ preventScroll: true }), 150); const sc = l.screen?.state || 'stopped';
       clear(stateEl).append(stateChip(sc, running)); if (running !== wasRunning || !headBtns.childElementCount) drawHead(); layout();   // not on every poll: redrawing rebuilds the ⋯ menu and closes it
       infoEl.title = infoEl.textContent = [scr?.working && '✻ ' + scr.working, scr?.mode, l.lastActivity && 'last activity ' + ago(l.lastActivity)].filter(Boolean).join(' · ');
       // permission question / dialog
       // Rebuild the question card only when what it says changes. Rebuilding on every poll threw away anything the owner had selected to copy.
-      const sig = scr?.state === 'permission' ? 'p' + JSON.stringify(scr.permission) : scr?.state === 'dialog' || scr?.state === 'unknown' && l.dialogText ? 'd' + (l.dialogText || scr.hint || '') : '';
+      const sig = scr?.state === 'permission' ? 'p' + JSON.stringify(scr.permission) : scr?.state === 'dialog' || scr?.state === 'unknown' && l.dialogText ? 'd' + (scr.state === 'dialog' && scr.hint || l.dialogText || '') : '';
       if (sig !== permSig) { permSig = sig; clear(permBox);
-      if (scr?.state === 'permission') permBox.append(h('div', { class: 'card code-perm', role: 'alertdialog', 'aria-label': 'Claude is asking' }, h('b', {}, scr.permission.question), scr.permission.detail ? h('pre', { class: 'code-pre' }, scr.permission.detail) : '', h('div', { class: 'code-perm-btns' }, ...scr.permission.options.map((o) => h(o.selected ? 'md-filled-button' : 'md-outlined-button', { 'data-opt': o.key, onclick: (ev) => (FREE_TEXT.test(o.label) ? typeAnswer(ev.currentTarget.closest('.code-perm'), o) : key(o.key)) }, o.label.replace(/\s*\(shift\+tab\)\s*$/, ''))), h('md-text-button', { onclick: () => key('Escape') }, 'Cancel'))));
-      else if (scr?.state === 'dialog' || scr?.state === 'unknown' && l.dialogText) permBox.append(h('div', { class: 'card code-dialog', role: 'dialog', 'aria-label': 'Claude Code' }, h('pre', { class: 'code-pre' }, (l.dialogText || scr.hint || '').split('\n').filter((x) => x.trim()).slice(-24).join('\n')), h('div', { class: 'code-perm-btns' }, ...[['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Enter', 'Enter'], ['Tab', 'Tab'], ['Esc', 'Escape']].map(([lb, k]) => h('md-outlined-button', { 'data-key': k, onclick: () => key(k) }, lb))))); }
-      composer.classList.toggle('busy', scr?.state === 'working'); stopBtn.hidden = scr?.state !== 'working'; hintEl.hidden = scr?.state === 'working';
-      const working = running && scr?.state === 'working'; workEl.hidden = !working || view !== 'chat'; if (working) { workEl.querySelector('.wlabel').textContent = (scr.working || 'Working…').replace(/^✻\s*/, ''); if (stick) msgs.scrollTop = msgs.scrollHeight; }
-      { for (const x of msgs.querySelectorAll('.code-think.live')) x.classList.remove('live'); if (working) { const items = [...msgs.querySelectorAll('.bubble:not(.queued), .code-tool, .code-think')]; const last = items.at(-1); if (last?.classList.contains('code-think')) last.classList.add('live'); } }   // the newest block is a thought and Claude is still working: shimmer it
-      const mn = (MODE_FROM_SCREEN(scr?.mode) || s.permissionMode || ''); modeChip.hidden = !running || ext; clear(modeChip).append(icon('tune'), h('span', {}, (MODE_SHORT[mn] || 'Permissions') + (s.model ? ' · ' + s.model : '')));
+      if (scr?.state === 'permission') permBox.append(h('div', { class: 'card code-perm', role: 'alertdialog', 'aria-label': 'Claude is asking' }, h('b', {}, scr.permission.question), scr.permission.detail ? h('pre', { class: 'code-pre' }, scr.permission.detail) : '', h('div', { class: 'code-perm-btns' }, ...scr.permission.options.map((o) => h('button', { type: 'button', class: 'cc-opt' + (o.selected ? ' on' : ''), 'data-opt': o.key, onclick: (ev) => (FREE_TEXT.test(o.label) ? typeAnswer(ev.currentTarget.closest('.code-perm'), o) : key(o.key)) }, h('i', {}, o.key + '.'), h('span', {}, ...optText(o.label)))), h('button', { type: 'button', class: 'cc-opt esc', onclick: () => key('Escape') }, h('i', {}, 'Esc'), h('span', {}, 'Cancel')))));
+      else if (scr?.state === 'dialog' || scr?.state === 'unknown' && l.dialogText) permBox.append(h('div', { class: 'card code-dialog', role: 'dialog', 'aria-label': 'Claude Code' }, h('pre', { class: 'code-pre' }, scr.state === 'dialog' && scr.hint ? scr.hint : (l.dialogText || '').split('\n').filter((x) => x.trim()).slice(-24).join('\n')), h('div', { class: 'code-perm-btns' }, ...[['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Enter', 'Enter'], ['Tab', 'Tab'], ['Esc', 'Escape']].map(([lb, k]) => h('md-outlined-button', { 'data-key': k, onclick: () => key(k) }, lb)), h('md-text-button', { onclick: () => seg.querySelector('[data-view=term]').click() }, 'Open in terminal')))); if (sig && stick) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; }); }
+      ta.placeholder = scr?.state === 'dialog' ? (touch ? 'A menu is open: use the buttons above' : 'A menu is open: arrow keys, Enter and Esc work here') : suggestion ? suggestion + '   (Tab)' : PLACEHOLDER;
+      composer.classList.toggle('busy', scr?.state === 'working'); stopBtn.hidden = scr?.state !== 'working';
+      const working = running && scr?.state === 'working'; workEl.hidden = !working || view !== 'chat'; if (working) { workEl.querySelector('.wlabel').textContent = (scr.working || 'Working…').replace(/^✻\s*/, '').replace(/\s*·\s*(?:esc|ctrl\+c) to interrupt/i, ''); if (stick) msgs.scrollTop = msgs.scrollHeight; }
+      { for (const x of msgs.querySelectorAll('.code-think.live')) x.classList.remove('live'); if (working) { const items = [...msgs.querySelectorAll('.bubble:not(.queued), .cc-tool, .code-think')]; const last = items.at(-1); if (last?.classList.contains('code-think')) last.classList.add('live'); } }   // the newest block is a thought and Claude is still working: shimmer it
+      if (wasState === 'working' && scr?.state !== 'working' || Date.now() - changesAt > (view === 'diff' ? 4000 : 60000)) loadChanges(); wasState = scr?.state; drawStatus();
     }
     // One poll at a time (two overlapping polls both used the same offset and drew every new message twice) and each message is drawn once.
     let polling = false, again = false; const seen = new Set(), orphans = new Map(); let oldest = 0, loadingOld = false;
@@ -482,7 +580,8 @@ export default async function code(view) {
       if (kids.some((n) => n.getClientRects().length && !n.classList.contains('code-note'))) { emptyEl.hidden = true; return; }
       const hiddenSome = only && kids.some((n) => !n.getClientRects().length && !n.classList.contains('code-note'));
       emptyEl.textContent = hiddenSome ? 'No replies to show. Tool calls and commands are hidden: switch to “All activity” to see them.'
-        : running ? 'No messages to display yet. Say something to Claude Code below.' : 'No messages to display. This session is stopped: start it to begin.';
+        : 'No messages to display. This session is stopped: start it to begin.';
+      emptyEl.classList.toggle('welcome', running && !hiddenSome); if (running && !hiddenSome) clear(emptyEl).append(h('div', { class: 'cc-hello' }, h('span', { class: 'cc-star', 'aria-hidden': 'true' }), h('span', {}, 'Welcome to ', h('b', {}, 'Claude Code'))), h('div', { class: 'cc-dim mono' }, p.path), h('ul', {}, h('li', {}, 'Ask Claude to build, fix or explain something in this folder'), h('li', {}, h('kbd', {}, '/'), ' for commands, ', h('kbd', {}, '@'), ' to mention a file, ', h('kbd', {}, '!'), ' to run a shell command'), h('li', {}, 'Run ', h('kbd', {}, '/init'), ' to write a CLAUDE.md with instructions for Claude')), ext ? '' : h('button', { type: 'button', class: 'cc-link', onclick: () => pastDialog(p) }, 'Resume an earlier conversation'));
       emptyEl.hidden = false; if (emptyEl !== msgs.lastElementChild) msgs.append(emptyEl);
     }
     let curFile = ''; let skipClearNote = false;
@@ -534,7 +633,6 @@ export default async function code(view) {
       fitTerm(); pollTerm(); xt.focus();
     }
 
-    let lastUsage = null;
     /** Everything Claude Code recorded about this session: where it runs, what it used, what it changed. */
     const hm = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m` : sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec}s`);
     function showDetails() {
@@ -550,11 +648,11 @@ export default async function code(view) {
         files.length ? h('div', {}, h('div', { class: 'muted s code-kh' }, `${files.length} file${files.length === 1 ? '' : 's'} changed`), h('div', { class: 'mono s code-files' }, files.map((f) => h('div', {}, f.startsWith((mt.cwd || '\0') + '/') ? f.slice(mt.cwd.length + 1) : f)))) : '') ,
         actions: [h('md-text-button', { onclick: (e) => e.target.closest('md-dialog').close() }, 'Close')] });
     }
-    let usageAt = 0; function usageSoon() { if (Date.now() - usageAt > 2500) usageInfo(); }
-    async function usageInfo() { usageAt = Date.now(); try { const u = await api(`${base}/usage`); { const win = /1m/i.test(u.model || '') || u.context > 200000 ? 1e6 : 2e5; const pct = Math.min(100, Math.round((u.context / win) * 100)); const C = 2 * Math.PI * 9;
+    let usageAt = 0, usageTimer = 0; function usageSoon() { clearTimeout(usageTimer); const wait = 2500 - (Date.now() - usageAt); if (wait <= 0) usageInfo(); else usageTimer = setTimeout(usageInfo, wait); }
+    async function usageInfo() { usageAt = Date.now(); try { const u = await api(`${base}/usage`); { const win = /1m/i.test(u.model || '') || u.context > 200000 ? 1e6 : 2e5; const pct = ctxPct(u); const C = 2 * Math.PI * 9;
         const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); ring.setAttribute('viewBox', '0 0 24 24'); ring.setAttribute('class', 'ctx-ring ' + (pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''));
         ring.innerHTML = `<circle cx="12" cy="12" r="9" class="trk"/><circle cx="12" cy="12" r="9" class="val" stroke-dasharray="${(C * pct / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 12 12)"/>`;
-        chipHost.style.cursor = 'pointer'; chipHost.onclick = showDetails; chipHost.replaceChildren(h('span', { class: 'ctx-meter', role: 'img', 'aria-label': `Context ${pct}% full` }, ring, h('span', {}, pct + '%')), h('span', { class: 'ctx-cost' }, '≈' + usd(u.cost))); lastUsage = u; chipHost.title = `Context: ${kfmt(u.context)} of ${kfmt(win)} tokens (${pct}%)\n${kfmt(u.input + u.output)} in/out · ≈${usd(u.cost)}${u.meta?.branch ? '\nBranch ' + u.meta.branch : ''}\nClick for details`; } } catch { /* ignore */ } }
+        chipHost.style.cursor = 'pointer'; chipHost.onclick = showDetails; chipHost.replaceChildren(h('span', { class: 'ctx-meter', role: 'img', 'aria-label': `Context ${pct}% full` }, ring, h('span', {}, pct + '%')), h('span', { class: 'ctx-cost' }, '≈' + usd(u.cost))); lastUsage = u; drawStatus(); drawTodos(); metaEl.textContent = p.name + (u.meta?.branch ? ' · ' + u.meta.branch : ''); chipHost.title = `Context: ${kfmt(u.context)} of ${kfmt(win)} tokens (${pct}%)\n${kfmt(u.input + u.output)} in/out · ≈${usd(u.cost)}${u.meta?.branch ? '\nBranch ' + u.meta.branch : ''}\nClick for details`; } } catch { /* ignore */ } }
     
     await poll(); usageInfo(); setTimeout(() => { msgs.scrollTop = msgs.scrollHeight; }, 50);
     tm.push(setInterval(poll, 800), setInterval(pollTerm, 400), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));

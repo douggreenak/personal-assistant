@@ -13,7 +13,7 @@ const cfgJson = process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_D
 if (cfgJson && existsSync(cfgJson)) { const j = JSON.parse(readFileSync(cfgJson, 'utf8')); if (!j.projects?.[cwd]?.hasTrustDialogAccepted) { /* the real one would ask */ } }
 
 let typing = false, typed = '';
-let lines = [], input = '', state = 'idle', pending = null, timer = null, usageOpen = false, seq = 0;
+let lines = [], input = '', state = 'idle', pending = null, timer = null, usageOpen = false, seq = 0, menu = '', menuKeys = '';
 const CYCLE = ['manual', 'acceptEdits', 'plan', 'auto']; let curMode = mode;
 const MODES = { manual: '⏸ manual mode on · ? for shortcuts', auto: '⏵⏵ auto mode on (shift+tab to cycle)', plan: '⏸ plan mode on', acceptEdits: '⏵⏵ accept edits on', dontAsk: "⏵⏵ don't ask on", bypassPermissions: '⏵⏵ bypass permissions on' };
 const modeText = () => MODES[curMode] ?? curMode;
@@ -21,6 +21,7 @@ const RULE = '─'.repeat(110);
 const write = (e) => { mkdirSync(dir, { recursive: true }); appendFileSync(file, JSON.stringify({ sessionId: sid, cwd, timestamp: new Date().toISOString(), uuid: randomUUID(), ...e }) + '\n'); };
 const render = () => {
   let out = '\x1b[2J\x1b[H';
+  if (menu) { process.stdout.write(out + readFileSync(FX + `menu-${menu}.txt`, 'utf8').trimEnd()); return; }
   if (usageOpen) { out += readFileSync(FX + 'screen-usage.txt', 'utf8'); process.stdout.write(out); return; }
   out += ` ▐▛███▛█   Claude Code v0.0.0-fake\n▝▜██████▀  ${model}\n ▝▝   ▝▝   ${cwd}\n\n` + lines.join('\n') + '\n';
   if (state === 'permission') { out += RULE + '\n Create file\n ' + pending.file + '\n╌╌╌╌╌╌╌╌╌╌╌╌\n  1 ok\n╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to create ' + pending.file + '?\n ❯ 1. Yes\n   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)\n   3. No' + (pending.askType ? '\n   4. ' + (typing ? typed + '▌' : 'Type something.') : '') + '\n\n Esc to cancel · Tab to amend\n'; }
@@ -33,6 +34,8 @@ const submit = (text) => {
   input = '';
   if (text === '/exit') process.exit(0);
   if (text === '/context') { lines.push('❯ /context', '  ⎿  Context window: 1k of 200k used', '     Messages: 10 tokens'); return render(); }
+  if (/^\/(model|config|rewind|resume|memory|status)$/.test(text)) { menu = text.slice(1); menuKeys = ''; return render(); }
+  if (text[0] === '!') { write({ type: 'user', message: { role: 'user', content: `<bash-input>${text.slice(1)}</bash-input>` } }); write({ type: 'user', message: { role: 'user', content: '<bash-stdout>shell says hi</bash-stdout><bash-stderr></bash-stderr>' } }); return render(); }
   if (text === '/usage') { usageOpen = true; return render(); }
   write({ type: 'user', message: { role: 'user', content: text } }); lines.push('❯ ' + text);
   if (text.includes('PERMISSION')) {
@@ -52,6 +55,7 @@ process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.setEncodin
 let paste = false;
 process.stdin.on('data', (d) => {
   for (let i = 0; i < d.length; i++) {
+    if (menu) { if (d === '\x1b' || d === '\r') { lines.push(`(${menu} closed after ${JSON.stringify(menuKeys)})`); menu = ''; render(); } else menuKeys += d; return; }
     if (d.startsWith('\x1b[Z', i)) { curMode = CYCLE[(CYCLE.indexOf(curMode) + 1) % CYCLE.length]; i += 2; render(); continue; }
     if (d.startsWith('\x1b[200~', i)) { paste = true; i += 5; continue; } if (d.startsWith('\x1b[201~', i)) { paste = false; i += 5; continue; }
     const c = d[i];

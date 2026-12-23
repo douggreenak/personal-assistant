@@ -1,5 +1,6 @@
 import * as C from './manager.ts';
 import * as X from './external.ts';
+import { changes, findFiles } from './workspace.ts';
 import { resources } from './resources.ts';
 import { ALLOWED_KEYS } from './tmux.ts';
 import { makeTmux } from './tmux.ts';
@@ -51,6 +52,9 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
       if (b.start !== false) await C.startSession(ctx, s.id, b.prompt ? String(b.prompt) : undefined);
       return ok({ session: s });
     }
+    if ((m = /^\/code\/projects\/([\w-]+)\/past$/.exec(path)) && method === 'GET') return ok({ conversations: C.listPast(ctx, m[1]) });
+    if ((m = /^\/code\/projects\/([\w-]+)\/resume$/.exec(path)) && method === 'POST') { const s = C.adoptConversation(ctx, m[1], String((await h.json()).id ?? '')); await C.startSession(ctx, s.id); return ok({ session: s }); }
+    if ((m = /^\/code\/sessions\/([\w-]+)\/(files|changes)$/.exec(path)) && method === 'GET') { const dir = C.getProject(ctx, C.getSession(ctx, m[1]).projectId).path; return ok(m[2] === 'files' ? { files: await findFiles(dir, query.get('q') ?? '') } : await changes(dir)); }
     if ((m = /^\/code\/sessions\/([\w-]+)$/.exec(path))) {
       if (method === 'GET') { const s = C.getSession(ctx, m[1]); return ok({ session: s, project: C.getProject(ctx, s.projectId) }); }
       if (method === 'PATCH') return ok({ session: C.renameSession(ctx, m[1], String((await h.json()).title ?? '')) });
@@ -82,9 +86,11 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
     if (path === '/code/usage/plan' && method === 'GET') { const r = await C.planUsage(ctx, query.get('force') === '1'); return ok({ ...r, elsewhere: C.elsewhereEstimate(ctx) }); }
     if (path === '/code/external' && method === 'GET') return ok({ sessions: (await X.discover(ctx)).map(({ socket, ...e }) => ({ ...e, socketName: socket.split('/').pop() })) });
-    if ((m = /^\/code\/external\/([\w-]+)\/(info|live|history|upload|send|unqueue|keys|screen|term|input|output|commands|usage)$/.exec(path))) {
+    if ((m = /^\/code\/external\/([\w-]+)\/(info|live|files|changes|history|upload|send|unqueue|keys|screen|term|input|output|commands|usage)$/.exec(path))) {
       const [, key, what] = m;
       if (what === 'info' && method === 'GET') return ok(await X.info(ctx, key));
+      if (what === 'files' && method === 'GET') return ok({ files: await findFiles(await X.folder(ctx, key), query.get('q') ?? '') });
+      if (what === 'changes' && method === 'GET') return ok(await changes(await X.folder(ctx, key)));
       if (what === 'live' && method === 'GET') return ok(await X.live(ctx, key, Math.max(0, Number(query.get('after') ?? 0) || 0), Math.min(100, Number(query.get('tail') ?? 0) || 0)));
       if (what === 'upload' && method === 'POST') return ok({ path: await X.upload(ctx, key, await h.body(51 * 1024 * 1024), query.get('name') ?? 'file') });
       if (what === 'history' && method === 'GET') return ok(await X.history(ctx, key, Number(query.get('before') ?? 0) || 0, Number(query.get('limit') ?? 30) || 30));

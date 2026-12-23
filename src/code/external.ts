@@ -118,6 +118,7 @@ export async function rawInput(ctx: Ctx, key: string, data: string): Promise<voi
 export async function terminalScreen(ctx: Ctx, key: string) { try { const x = await target(ctx, key); return { running: true, ...(await x.t.snapshot(x.pane)) }; } catch { return { running: false }; } }
 export async function screen(ctx: Ctx, key: string, scrollback = 0) { try { const x = await target(ctx, key); return { running: true, text: await x.t.capture(x.pane, Math.min(2000, Math.max(0, scrollback))) }; } catch { return { running: false, text: '' }; } }
 export async function output(ctx: Ctx, key: string, cmd: string) { const x = await target(ctx, key); return commandOutputOf(x.t, x.pane, cmd); }
+export async function folder(ctx: Ctx, key: string): Promise<string> { return (await target(ctx, key)).cwd; }
 export async function commands(ctx: Ctx, key: string) { const x = await target(ctx, key); return listCommandsAt(ctx, x.cwd); }
 export async function usage(ctx: Ctx, key: string) {
   const x = await target(ctx, key); const f = pickTranscript(ctx, key, x.cwd); if (!f) return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0, cost: 0, context: 0, model: '', meta: metaOf(newUsageState()) };

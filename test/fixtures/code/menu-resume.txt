@@ -1,0 +1,28 @@
+ ▐▛███▛█   Claude Code v2.1.357
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   /home/you/demo
+
+
+! echo one-shot
+  ⎿  one-shot
+  ⎿  Not logged in · Please run /login
+     · Run in another terminal: security unlock-keychain
+
+❯ /resume
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Resume session
+
+  ⌕ type to search
+    proj
+
+  ❯ /effort
+    1 second ago · main · 3.4KB
+
+    /mcp
+    3 seconds ago · main · 3.7KB
+
+    ! ls -la
+    42 seconds ago · main · 157.1KB
+
+  space to preview · enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to rename · esc to close
