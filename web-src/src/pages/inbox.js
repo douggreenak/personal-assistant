@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, icon, clear, ago, fmtDate, empty, chip, dialog, guarded, debounce, page, fab, loadFailed, spinner } from '../ui.js';
+import { h, icon, clear, ago, fmtDate, empty, chip, dialog, guarded, debounce, page, fab, loadFailed, spinner, redraw, uid } from '../ui.js';
 
 export default async function inbox(view, { refreshStatus }) {
   let filter = 'all', q = '';
@@ -8,19 +8,20 @@ export default async function inbox(view, { refreshStatus }) {
   const drawSeg = () => clear(seg).append(...[['all', 'All'], ['pending', 'Waiting'], ['failed', 'Failing'], ['done', 'Processed']].map(([v, l]) => h('button', { 'aria-pressed': String(v === filter), onclick: () => { filter = v; drawSeg(); load(); } }, l)));
   const search = h('md-outlined-text-field', { label: 'Search messages', class: 'grow', 'data-primary': '' }, h('span', { slot: 'leading-icon' }, icon('search')));
   search.addEventListener('input', debounce(() => { q = search.value; load(); }, 300));
-  let loaded = false;
+  let loaded = false, seq = 0;
   async function load() {
-    if (!loaded) clear(list).append(spinner());
-    const r = await guarded(() => api(`/messages?filter=${filter}&limit=150&q=${encodeURIComponent(q)}`)); if (!r) { if (!loaded) clear(list).append(loadFailed(load)); return; } loaded = true; const { messages } = r;
-    clear(list).append(...(messages.length ? messages.map((m) => {
-      const state = m.processedAt ? (m.error ? chip('skipped', 'warn') : chip('processed', 'ok')) : m.error ? chip(`failing · ${m.attempts} tries`, 'bad') : chip('waiting', 'warn');
+    const my = ++seq; if (!loaded) clear(list).append(spinner());
+    const r = await guarded(() => api(`/messages?filter=${filter}&limit=150&q=${encodeURIComponent(q)}`)); if (my !== seq) return;   // a newer filter or search is already on its way
+    if (!r) { if (!loaded) clear(list).append(loadFailed(load)); return; } loaded = true; const { messages } = r;
+    redraw(list, (messages.length ? messages.map((m) => {
+      const state = m.processedAt ? (m.error ? chip('skipped', 'warn') : chip('processed', 'ok')) : m.error ? chip(`failing · ${m.attempts} ${m.attempts === 1 ? 'try' : 'tries'}`, 'bad') : chip('waiting', 'warn');
       const skip = async () => { await guarded(() => api(`/messages/${m.id}/skip`, { method: 'POST' }), 'Skipped'); load(); refreshStatus(); };
       const again = async () => { await guarded(() => api(`/messages/${m.id}/retry`, { method: 'POST' }), 'Queued again'); setTimeout(load, 1500); refreshStatus(); };
       const rowEl = h('div', { class: 'row', onclick: (e) => { if (!e.target.closest('.acts')) detail(m); } }, h('div', { class: 'lead k-task' }, icon(m.source === 'voice' ? 'mic' : m.source.startsWith('connector') ? 'extension' : 'mail')),
         h('div', {}, h('div', { class: 't' }, m.subject || m.body.slice(0, 90)), h('div', { class: 's' }, chip(m.source), m.sender && h('span', {}, m.sender), h('span', {}, ago(m.receivedAt)), state), m.error && !m.processedAt && h('div', { class: 's', style: 'color:var(--md-sys-color-error)' }, m.error)),
-        h('div', { class: 'acts' }, !m.processedAt && h('md-icon-button', { title: 'Skip', 'aria-label': 'Skip', onclick: async () => { await guarded(() => api(`/messages/${m.id}/skip`, { method: 'POST' }), 'Skipped'); load(); refreshStatus(); } }, icon('block')),
-          (m.error || m.processedAt) && h('md-icon-button', { title: 'Process again', 'aria-label': 'Process again', onclick: async () => { await guarded(() => api(`/messages/${m.id}/retry`, { method: 'POST' }), 'Queued again'); setTimeout(load, 1500); refreshStatus(); } }, icon('restart_alt'))));
-      rowEl.dataset.sel = ''; rowEl._keys = { Enter: () => detail(m), ...(!m.processedAt && { x: skip }), R: again };
+        h('div', { class: 'acts' }, !m.processedAt && h('md-icon-button', { title: 'Skip', 'aria-label': 'Skip', onclick: skip }, icon('block')),
+          (m.error || m.processedAt) && h('md-icon-button', { title: 'Process again', 'aria-label': 'Process again', onclick: again }, icon('restart_alt'))));
+      rowEl.dataset.sel = ''; rowEl.dataset.id = m.id; rowEl._keys = { Enter: () => detail(m), ...(!m.processedAt && { x: skip }), R: again };
       return rowEl;
     }) : [empty('inbox', 'Nothing here', 'Messages from texts, Gmail, Chat, voice and connectors show up as they arrive.')]));
   }
@@ -28,7 +29,7 @@ export default async function inbox(view, { refreshStatus }) {
   function compose() {
     const body = h('md-outlined-text-field', { label: 'Message', type: 'textarea', rows: 5, 'supporting-text': 'Queued like any other message; the assistant will extract items from it.' }); const subj = h('md-outlined-text-field', { label: 'Subject (optional)' });
     const { close } = dialog({ title: 'Add to inbox', content: h('div', { class: 'form' }, subj, body), actions: [h('md-text-button', { onclick: () => close() }, 'Cancel'), h('md-filled-button', { onclick: async () => {
-      if (!body.value.trim()) return; const ok = await guarded(() => api('/ingest/message', { method: 'POST', body: { source: 'web', sourceId: crypto.randomUUID(), sender: 'me', subject: subj.value, body: body.value } }), 'Queued'); if (ok) { close(); setTimeout(load, 800); } } }, 'Add')] });
+      if (!body.value.trim()) return; const ok = await guarded(() => api('/ingest/message', { method: 'POST', body: { source: 'web', sourceId: uid(), sender: 'me', subject: subj.value, body: body.value } }), 'Queued'); if (ok) { close(); setTimeout(load, 800); } } }, 'Add')] });
   }
   drawSeg(); page.newAction = compose;
   clear(view).append(h('div', { class: 'page-head' }, h('h1', { class: 'display' }, 'Inbox'), h('p', { class: 'muted title-m' }, 'Everything the assistant has been sent, and what happened to it.')),

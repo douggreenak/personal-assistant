@@ -1,7 +1,7 @@
 import { helpChat } from './helpchat.js';
 import { setupDialog } from './connections.js';
 import { api, getToken } from '../api.js';
-import { h, icon, clear, ago, fmtDate, empty, chip, confirmDialog, dialog, guarded, toast, spinner, copyText } from '../ui.js';
+import { h, icon, clear, ago, fmtDate, empty, chip, confirmDialog, dialog, guarded, toast, spinner, copyText, flash } from '../ui.js';
 
 const dur = (s) => (s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} days`);
 
@@ -10,6 +10,7 @@ export async function restartServer(skipConfirm = false) {
   await guarded(() => api('/admin/restart', { method: 'POST' }));
   toast('Restarting…');
   for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 1500)); try { if ((await fetch('/healthz')).ok && i > 1) { toast('Back online'); setTimeout(() => location.reload(), 600); return; } } catch { /* still down */ } }
+  toast('The assistant has not come back yet. Check it on the server, then reload this page.', { error: true });
 }
 
 /** Click a connection that is not set up: where to go, what to do, and a box to paste what it asks for. */
@@ -31,8 +32,8 @@ async function downloadMacApp(btn, rel) {
 
 /** Everything the Mac app needs to connect: this server's address and the token this browser is signed in with. */
 const macConfig = () => 'assistant-config:' + btoa(JSON.stringify({ v: 1, url: location.origin, token: getToken() }));
-async function copyMacConfig() {
-  if (await copyText(macConfig())) toast('Config copied — in the Mac app choose “Paste config”');
+async function copyMacConfig(e) {
+  const btn = e.currentTarget; if (await copyText(macConfig())) flash(btn, 'Copied');
   else toast('Could not copy to the clipboard', { error: true });
 }
 
@@ -73,16 +74,17 @@ function macAppCard(rel, clients, reload) {
 
 export default async function system(view, { refreshStatus }) {
   const body = h('div', { class: 'grid masonry' });
-  let level = 'all', q = '';
+  let level = 'all', q = '', logTop = null;
   const filter = h('md-outlined-text-field', { label: 'Filter the server log', 'data-primary': '', class: 'grow' }, h('span', { slot: 'leading-icon' }, icon('search')));
   let drawLogsNow = () => {}; filter.addEventListener('input', () => { q = filter.value.toLowerCase(); drawLogsNow(); });
   async function load() {
     const [s, integ, logs, act, mac, macClients, cu] = await Promise.all([api('/status'), api('/status/integrations'), api('/logs?limit=250'), api('/activity?limit=25'), api('/app/mac/latest').catch((e) => ({ release: { available: false, error: e.message } })), api('/app/mac/clients').catch(() => ({ clients: [] })), api('/status/claude').catch(() => null)]);
     const stat = (label, v, ic) => h('div', { class: 'card flat' }, h('div', { class: 'label' }, label), h('div', { class: 'title-l' }, v));
     const logBox = h('div', { class: 'logs mono' });
-    const drawLogs = () => { clear(logBox).append(...logs.lines.filter((l) => (level === 'all' || l.level === 'error') && (!q || l.text.toLowerCase().includes(q))).map((l) => h('div', { class: l.level === 'error' ? 'e' : '' }, h('span', { class: 'at' }, fmtDate(l.at, { timeStyle: 'medium' }) + '  '), l.text))); logBox.scrollTop = logBox.scrollHeight; };
+    const drawLogs = () => { const old = body.querySelector('.logs') ?? logBox; const at = old.scrollHeight - old.scrollTop - old.clientHeight > 40 ? old.scrollTop : null;   // reading further up: stay there
+      clear(logBox).append(...logs.lines.filter((l) => (level === 'all' || l.level === 'error') && (!q || l.text.toLowerCase().includes(q))).map((l) => h('div', { class: l.level === 'error' ? 'e' : '' }, h('span', { class: 'at' }, fmtDate(l.at, { timeStyle: 'medium' }) + '  '), l.text))); logTop = at; logBox.scrollTop = at ?? logBox.scrollHeight; };
     const levels = h('div', { class: 'seg' }); const drawLevels = () => clear(levels).append(...[['all', 'All'], ['error', 'Errors']].map(([v, l]) => h('button', { 'aria-pressed': String(v === level), onclick: () => { level = v; drawLevels(); drawLogs(); } }, l))); drawLevels();
-    clear(body).append(
+    drawLogs(); clear(body).append(
       h('div', { class: 'grid cols-3' }, stat('Version', 'v' + s.version), stat('Uptime', dur(s.uptimeSec)), stat('Brain', s.model), stat('Time zone', String(s.tz).replace(/\//g, '/\u200b'))),
       (() => { const row = (i) => { const off = !i.configured, bad = !off && i.ok === false, click = off || bad; const el = h(click ? 'button' : 'div', { class: 'row' + (click ? ' setup-row' : ' static'), style: 'grid-template-columns:auto 1fr auto;text-align:left', ...(click ? { type: 'button', 'data-setup': i.id, onclick: () => setupDialog(i, load) } : {}) }, h('span', { class: 'dot ' + (off ? '' : i.ok === false ? 'bad' : 'ok') }), h('div', {}, h('div', { class: 't' }, i.name), h('div', { class: 's' }, off ? 'Not set up' : i.detail)), off || bad ? h('span', { class: 'muted s', style: 'display:flex;align-items:center;gap:2px' }, bad ? 'Fix' : 'Set up', icon('chevron_right')) : chip(i.ok === false ? 'problem' : 'on', i.ok === false ? 'bad' : 'ok')); return el; };
         return h('div', { class: 'card' }, h('h2', {}, icon('dns'), 'Connections'), h('div', { class: 'list' }, [...integ.integrations.filter((i) => i.configured), ...integ.integrations.filter((i) => !i.configured)].map(row))); })(),
@@ -93,9 +95,9 @@ export default async function system(view, { refreshStatus }) {
       macAppCard(mac.release, macClients.clients, async () => { if (await guarded(() => api('/app/mac/latest?refresh=1'))) load(); }),
       h('div', { class: 'card' }, h('h2', {}, icon('terminal'), h('span', { class: 'grow' }, 'Server log'), levels), logBox),
       h('div', { class: 'card' }, h('h2', {}, icon('tune'), 'Maintenance'), h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' },
-        h('md-filled-tonal-button', { onclick: async () => { const r = await guarded(() => api('/admin/reindex', { method: 'POST' })); if (r) toast(`Indexed ${r.indexed} file(s), skipped ${r.skipped}`); load(); } }, icon('folder'), 'Re-index files'),
-        h('md-outlined-button', { onclick: restartServer }, icon('restart_alt'), 'Restart assistant'))));
-    drawLogs(); drawLogsNow = drawLogs;
+        h('md-filled-tonal-button', { onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const r = await guarded(() => api('/admin/reindex', { method: 'POST' })); b.disabled = false; if (r) flash(b, `Indexed ${r.indexed}, skipped ${r.skipped}`); } }, icon('folder'), 'Re-index files'),
+        h('md-outlined-button', { onclick: () => restartServer() }, icon('restart_alt'), 'Restart assistant'))));
+    logBox.scrollTop = logTop ?? logBox.scrollHeight; drawLogsNow = drawLogs;
   }
   clear(view).append(h('div', { class: 'page-head' }, h('h1', { class: 'display' }, 'System'), h('p', { class: 'muted title-m' }, 'Health, logs and maintenance.')), h('div', { class: 'toolbar' }, filter), body);
   clear(body).append(spinner()); await load();

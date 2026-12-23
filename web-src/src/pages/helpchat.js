@@ -9,7 +9,7 @@ export function helpChat(topic) {
   const bubble = (role, text, thumbs = []) => { const b = h('div', { class: 'bubble ' + role }, thumbs.length ? h('div', { class: 'bubble-pics' }, thumbs.map((t) => h('img', { src: t, alt: 'screenshot' }))) : '', text ? md(text) : ''); msgs.append(b); msgs.scrollTop = msgs.scrollHeight; return b; };
   const ta = h('textarea', { rows: 1, placeholder: 'Ask for help… paste or attach a screenshot of what you see', 'aria-label': 'Ask for help' });
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
-  const pics = pictureAttach(ta, (m) => toast(m));
+  const pics = pictureAttach(ta, (m) => toast(m, { error: true }));
   const sendBtn = h('md-filled-icon-button', { 'aria-label': 'Send', onclick: () => send() }, icon('send'));
   async function send() {
     const question = ta.value.trim(); const images = pics.images(); if (!question && !images.length) return;

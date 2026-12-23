@@ -65,9 +65,10 @@ function userBody(text) {
   return parts.length ? parts : [md(text)];
 }
 
+let codeSeq = 0;
 export default async function code(view) {
-  const status = await api('/code/status');
-  const timers = []; let mainTimers = []; document.body.classList.add('code-page'); const cleanup = () => { page.soft = null; mainTimers.forEach(clearInterval); timers.forEach(clearInterval); document.body.classList.remove('code-page'); };
+  const mine = ++codeSeq; const status = await api('/code/status');
+  const timers = []; let mainTimers = []; document.body.classList.add('code-page'); const cleanup = () => { mainTimers.forEach(clearInterval); timers.forEach(clearInterval); if (mine === codeSeq) { page.soft = null; document.body.classList.remove('code-page'); } };   // (a newer visit to this page owns the class and the hook)
   if (!status.enabled) { clear(view).append(head(), h('div', { class: 'card' }, empty('terminal', 'The Code tab is turned off', 'Turn it on in Settings → Code.'))); return cleanup; }
   let { projects } = await api('/code/projects'); let r = route();
 
@@ -161,8 +162,9 @@ export default async function code(view) {
 
   // ---- one project: its sessions ----
   function projectPage(el, p, st, tm) {
+    const reload = async () => { const j = await guarded(() => api('/code/projects')); const np = j?.projects.find((x) => x.id === p.id); if (np) draw(np); refreshSide(); };
     const list = h('div', { class: 'list' });
-    const draw = (ps) => { const rows = ps.sessions; clear(list).append(...(rows.length ? rows.map((s) => sessionRow(p, s)) : [empty('terminal', 'No sessions yet', 'Start one to talk to Claude Code in this folder.')])); };
+    const draw = (ps) => { const rows = ps.sessions; clear(list).append(...(rows.length ? rows.map((s) => sessionRow(p, s, reload)) : [empty('terminal', 'No sessions yet', 'Start one to talk to Claude Code in this folder.')])); };
     const menuBtn = h('md-icon-button', { 'aria-label': 'Project options' }, icon('more_horiz'));
     clear(el).append(h('div', { class: 'card high' }, h('div', { class: 'code-ph' }, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), h('div', { class: 'lead k-task' }, icon('code')), h('div', { style: 'flex:1 1 200px;min-width:0' }, h('div', { class: 'title-m' }, p.name), h('div', { class: 'mono muted', style: 'overflow-wrap:anywhere' }, p.path)),
       h('md-filled-button', { onclick: () => newSessionDialog(p, st) }, icon('add'), 'New session'), menuBtn), list));
@@ -172,15 +174,15 @@ export default async function code(view) {
     const tick = async () => { if (document.hidden || document.querySelector('md-dialog[open], md-menu[open]')) return; try { const j = await api('/code/projects'); const np = j.projects.find((x) => x.id === p.id); if (np) draw(np); } catch { /* retry */ } };
     tm.push(setInterval(tick, 4000));
   }
-  function sessionRow(p, s) {
+  function sessionRow(p, s, reload) {
     const title = s.aiTitle || s.title;
     return h('div', { class: 'row code-session', 'data-session': s.id, tabindex: 0, onclick: (e) => { if (!e.target.closest('md-text-button,md-icon-button,md-filled-tonal-button')) go('s/' + s.id); } },
       h('div', { class: 'lead k-task' }, icon('terminal')),
       h('div', { class: 'body' }, h('div', { class: 't' }, title), h('div', { class: 's' }, [s.permissionMode || 'default mode', s.model || 'default model', s.startedAt ? 'started ' + ago(s.startedAt) : 'not started yet'].join(' · '))),
       h('div', { class: 'acts' }, stateChip(s.state, s.running),
-        s.running ? h('md-text-button', { onclick: async () => { await guarded(() => api(`/code/sessions/${s.id}/stop`, { method: 'POST' }), 'Stopped'); go('p/' + p.id); location.reload(); } }, icon('stop'), 'Stop')
+        s.running ? h('md-text-button', { onclick: async () => { await guarded(() => api(`/code/sessions/${s.id}/stop`, { method: 'POST' }), 'Stopped'); reload(); } }, icon('stop'), 'Stop')
           : h('md-text-button', { onclick: async () => { const ok = await guarded(() => api(`/code/sessions/${s.id}/start`, { method: 'POST', body: {} }), 'Started'); if (ok) go('s/' + s.id); } }, icon('play_arrow'), 'Start'),
-        h('md-icon-button', { 'aria-label': 'Delete session', title: 'Delete session', onclick: async () => { if (await confirmDialog('Delete this session?', `“${title}” is stopped and removed from the list. The conversation file stays on disk.`, 'Delete')) { if (await guarded(() => api('/code/sessions/' + s.id, { method: 'DELETE' }), 'Deleted')) { const j = await api('/code/projects'); const np = j.projects.find((x) => x.id === p.id); if (np) draw(np); } } } }, icon('delete'))));
+        h('md-icon-button', { 'aria-label': 'Delete session', title: 'Delete session', onclick: async () => { if (await confirmDialog('Delete this session?', `“${title}” is stopped and removed from the list. The conversation file stays on disk.`, 'Delete')) { if (await guarded(() => api('/code/sessions/' + s.id, { method: 'DELETE' }), 'Deleted')) reload(); } } }, icon('delete'))));
   }
   /** No form: a new session starts at once (Sonnet, permission prompts skipped — the server's defaults) and opens straight to the chat. */
   async function newSessionDialog(p) {
@@ -278,7 +280,7 @@ export default async function code(view) {
           busy ? h('span', { class: 'code-file-wheel', role: 'status', 'aria-label': 'Uploading ' + f.name }, wheel('sm')) : icon(f.error ? 'error' : f.type.startsWith('image/') ? 'image' : 'description'),
           h('span', { class: 'fname' }, f.name), h('span', { class: 'muted s' }, f.error ? 'failed' : busy ? 'uploading… ' + sz : sz),
           h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { files.splice(n, 1); drawFiles(); } }, icon('close'))); })); };
-    const addFiles = (list) => { for (const file of list) { if (files.length >= 10) { toast('At most 10 files per message.'); break; } const f = { name: file.name || 'file', type: file.type || '', size: file.size, path: '', error: false }; files.push(f); api(`${base}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', raw: file }).then((r) => { f.path = r.path; }).catch((e) => { f.error = true; toast(e.message, { error: true }); }).finally(drawFiles); } drawFiles(); };
+    const addFiles = (list) => { for (const file of list) { if (files.length >= 10) { toast('At most 10 files per message.', { error: true }); break; } const f = { name: file.name || 'file', type: file.type || '', size: file.size, path: '', error: false }; files.push(f); api(`${base}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', raw: file }).then((r) => { f.path = r.path; }).catch((e) => { f.error = true; toast(e.message, { error: true }); }).finally(drawFiles); } drawFiles(); };
     fin.addEventListener('change', () => { addFiles([...fin.files]); fin.value = ''; });
     ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files ?? [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
     const attachBtn = h('md-icon-button', { 'aria-label': 'Attach files', title: 'Attach files (or paste / drop them)', onclick: () => fin.click() }, icon('add'));
@@ -297,7 +299,7 @@ export default async function code(view) {
 
     async function send(text) {
       text = (text ?? ta.value).trim(); if (!text && !files.length) return;
-      if (files.some((f) => !f.path && !f.error)) { toast('Still uploading — one moment.'); return; }
+      if (files.some((f) => !f.path && !f.error)) { toast('Still uploading — one moment.', { error: true }); return; }
       const ok = files.filter((f) => f.path); if (!text && !ok.length) { files = []; drawFiles(); return; } sendBtn.disabled = true;
       try {
         let full = text; for (const f of ok) full = `${full}${full ? '\n' : ''}@${f.path}`;
@@ -428,7 +430,7 @@ export default async function code(view) {
     const queueEl = h('div', { class: 'code-queue' }); let queueSig = '';
     function drawQueue(q) {
       const sig = q.join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
-      clear(queueEl).append(...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it'); } poll(); } }, icon('delete'))))));
+      clear(queueEl).append(...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))));
       msgs.append(queueEl); if (q.length && stick) msgs.scrollTop = msgs.scrollHeight;
     }
     /** An option that means "let me say it in words" (Type something, No and tell Claude what to do differently, Other…): a text box opens in the card; Send picks the option, types the words and presses Enter. */
@@ -511,7 +513,7 @@ export default async function code(view) {
     const kick = (ms = 60) => { clearTimeout(refreshTimer); refreshTimer = setTimeout(pollTerm, ms); };
     async function flushInput() {
       if (inFlight || !outbox) return; inFlight = true;
-      try { while (outbox) { const data = outbox; outbox = ''; await api(`${base}/input`, { method: 'POST', body: { data } }); } } catch (e) { toast(e.message || 'Could not send that'); outbox = ''; } finally { inFlight = false; kick(); }
+      try { while (outbox) { const data = outbox; outbox = ''; await api(`${base}/input`, { method: 'POST', body: { data } }); } } catch (e) { toast(e.message || 'Could not send that', { error: true }); outbox = ''; } finally { inFlight = false; kick(); }
     }
     const termSend = (data) => { outbox += data; flushInput(); };
     const TERM_KEYS = { Escape: '\x1b', Tab: '\t', BTab: '\x1b[Z', Up: '\x1b[A', Down: '\x1b[B', Right: '\x1b[C', Left: '\x1b[D', 'C-c': '\x03', Enter: '\r' };

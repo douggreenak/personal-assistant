@@ -1,5 +1,5 @@
 import { api, clearToken, getToken } from '../api.js';
-import { h, icon, clear, chip, guarded, toast, dialog, confirmDialog, page, fmtDate, copyText } from '../ui.js';
+import { h, icon, clear, chip, guarded, toast, dialog, confirmDialog, page, fmtDate, copyText, flash } from '../ui.js';
 import { PRESETS, prefs, applyTheme, isBannedHue } from '../theme.js';
 import { restartServer } from './system.js';
 import { settingControl } from './settingControl.js';
@@ -30,7 +30,7 @@ export default async function settings(view) {
 
   // appearance + security (browser-side and password)
   const seed = h('input', { type: 'color', value: prefs.seed, 'aria-label': 'Custom color', style: 'width:52px;height:52px;border:0;background:none;padding:0;cursor:pointer' });
-  seed.addEventListener('input', () => { if (isBannedHue(seed.value)) { seed.value = prefs.seed; toast('Pink and purple are not available. Pick another color.'); return; } prefs.set('seed', seed.value); sw.forEach((b) => b.setAttribute('aria-pressed', 'false')); });
+  seed.addEventListener('input', () => { if (isBannedHue(seed.value)) { seed.value = prefs.seed; toast('Pink and purple are not available. Pick another color.', { error: true }); return; } prefs.set('seed', seed.value); sw.forEach((b) => b.setAttribute('aria-pressed', 'false')); });
   const sw = PRESETS.map(([n, c]) => h('button', { class: 'swatch', title: n, 'aria-label': n, style: `background:${c}`, 'aria-pressed': String(prefs.seed.toLowerCase() === c.toLowerCase()), onclick: () => { prefs.set('seed', c); seed.value = c; sw.forEach((b) => b.setAttribute('aria-pressed', String(b === sw[PRESETS.findIndex((p) => p[1] === c)]))); } }));
   const modes = h('div', { class: 'seg' }); const drawModes = () => clear(modes).append(...[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('button', { 'aria-pressed': String(prefs.mode === v), onclick: () => { prefs.set('mode', v); drawModes(); } }, l))); drawModes();
   const appearance = h('div', { class: 'card high' }, h('h2', {}, icon('palette'), 'Appearance'), h('div', { class: 'label' }, 'Theme'), modes, h('div', { class: 'label' }, 'Color'), h('div', { class: 'swatches' }, sw, seed), h('div', { class: 'help' }, 'Saved in this browser. The whole palette is generated from one color.'));
@@ -45,11 +45,11 @@ export default async function settings(view) {
     h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('md-filled-tonal-button', { onclick: pwDialog }, icon('key'), 'Change password'), h('md-outlined-button', { onclick: () => { clearToken(); location.reload(); } }, icon('logout'), 'Sign out')));
 
   // the iPhone app's two connection fields, each copied as the bare value it expects
-  const copyValue = async (value, what) => { if (await copyText(value)) toast(`${what} copied`); else toast('Could not copy to the clipboard', { error: true }); };
+  const copyValue = async (value, btn) => { if (await copyText(value)) flash(btn, 'Copied'); else toast('Could not copy to the clipboard', { error: true }); };
   const phone = h('div', { class: 'card high' }, h('h2', {}, icon('key'), 'iPhone app'), h('p', { class: 'muted' }, 'Paste these into the app’s “Server address” and “Access token” fields. The token gives full access, so keep it to your own devices.'),
     h('p', { class: 'muted' }, 'Server address: ', h('code', {}, location.origin)),
-    h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('md-filled-tonal-button', { onclick: () => copyValue(location.origin, 'Server address') }, icon('content_copy'), 'Copy server address'),
-      h('md-filled-tonal-button', { onclick: () => copyValue(getToken(), 'Access token') }, icon('content_copy'), 'Copy access token')));
+    h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('md-filled-tonal-button', { onclick: (e) => copyValue(location.origin, e.currentTarget) }, icon('content_copy'), 'Copy server address'),
+      h('md-filled-tonal-button', { onclick: (e) => copyValue(getToken(), e.currentTarget) }, icon('content_copy'), 'Copy access token')));
 
   const keep = h('md-switch', { selected: true, 'aria-label': 'Include keys and passwords' });
   async function exportBackup(btn) {

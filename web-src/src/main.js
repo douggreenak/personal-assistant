@@ -30,7 +30,7 @@ export const nav = (id) => { location.hash = '#/' + id; };
 export const counts = () => badges;
 
 function showLogin() {
-  cleanup?.(); cleanup = null;
+  routeSeq++; cleanup?.(); cleanup = null;
   const pw = h('md-outlined-text-field', { label: 'Password', type: 'password', autocomplete: 'current-password' });
   const err = h('div', { class: 'err', role: 'alert' });
   const go = async () => {
@@ -65,11 +65,12 @@ function route(hard = true) {
   curId = p.id;
   const navId = p.id === 'item' ? 'items' : p.id; navEls.forEach((d) => d.toggleAttribute('aria-current', d.dataset.id === navId)); navEls.forEach((d) => d.dataset.id === navId ? d.setAttribute('aria-current', 'page') : d.removeAttribute('aria-current'));
   cleanup?.(); cleanup = null; refreshStatus(); page.newAction = null; page.guard = null; page.soft = null; curLabel = p.label === 'Connect' ? 'Connectors' : p.label; setTitle(); lastHash = location.hash;
-  const view = document.getElementById('view'); clear(view).append(spinner('Loading', 'lg'));
+  // Every visit gets its own element: a page that is still loading when you leave it then draws into its old, detached one instead of over the new page.
+  const view = h('div', { id: 'view', class: 'page' }, spinner('Loading', 'lg')); document.getElementById('view').replaceWith(view);
   // The entrance animation is for arriving on a page only: once it has played, in-page redraws (ticking off a task, the 30s refresh) must not replay it.
-  view.classList.remove('settled'); const navSeq = ++routeSeq;
+  const navSeq = ++routeSeq;
   window.scrollTo(0, 0);
-  Promise.resolve(p.fn(view, { nav, refreshStatus })).then((c) => { cleanup = typeof c === 'function' ? c : null; setTimeout(() => { if (navSeq === routeSeq) view.classList.add('settled'); }, 600); }).catch((e) => clear(view).append(h('div', { class: 'card' }, h('h2', {}, 'Something went wrong'), h('p', { class: 'muted' }, e.message))));
+  Promise.resolve(p.fn(view, { nav, refreshStatus })).then((c) => { const done = typeof c === 'function' ? c : null; if (navSeq !== routeSeq) { done?.(); return; } cleanup = done; setTimeout(() => { if (navSeq === routeSeq) view.classList.add('settled'); }, 600); }).catch((e) => clear(view).append(h('div', { class: 'card' }, h('h2', {}, 'Something went wrong'), h('p', { class: 'muted' }, e.message))));
 }
 
 function searchDialog() {
@@ -92,9 +93,17 @@ function searchDialog() {
   };
   drawCmds();
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && shown.length && q.value.trim()) { e.preventDefault(); shown[0].run(); } });
-  let t; q.addEventListener('input', () => { drawCmds(); clearTimeout(t); t = setTimeout(async () => {
+  // An item opens its page; a message or file unfolds the rest of its text in place.
+  const hitRow = (x) => {
+    const isItem = x.kind === 'item', long = x.snippet.length > 220, can = isItem || long; const body = h('div', { class: 's' }, x.snippet.slice(0, 220) + (long ? '…' : '')); let open = false;
+    const act = () => { if (isItem) { close(); nav('item/' + x.ref); return; } open = !open; body.textContent = open ? x.snippet : x.snippet.slice(0, 220) + '…'; rowEl.setAttribute('aria-expanded', String(open)); };
+    const rowEl = h('div', { class: 'row' + (can ? '' : ' static'), ...(can && { tabindex: 0, role: 'button', onclick: act, onkeydown: (e) => e.key === 'Enter' && act() }), ...(can && !isItem && { 'aria-expanded': 'false' }) },
+      h('div', { class: 'lead k-task' }, icon(isItem ? 'checklist' : x.kind === 'doc' ? 'folder' : 'mail')), h('div', {}, h('div', { class: 't' }, x.title || x.kind), body), h('span', { class: 'tag' }, x.kind));
+    return rowEl;
+  };
+  let t, searchSeq = 0; q.addEventListener('input', () => { drawCmds(); clearTimeout(t); const seq = ++searchSeq; t = setTimeout(async () => {
     if (q.value.trim().length < 3) return clear(out);
-    try { const { hits } = await api('/search?q=' + encodeURIComponent(q.value)); clear(out).append(...(hits.length ? hits.map((x) => h('div', { class: 'row static' }, h('div', { class: 'lead k-task' }, icon(x.kind === 'item' ? 'checklist' : x.kind === 'doc' ? 'folder' : 'mail')), h('div', {}, h('div', { class: 't' }, x.title || x.kind), h('div', { class: 's' }, x.snippet.slice(0, 220))), h('span', { class: 'tag' }, x.kind))) : [h('div', { class: 'muted' }, 'No matches in your messages, items or files.')])); } catch (e) { toast(e.message, { error: true }); }
+    try { const { hits } = await api('/search?q=' + encodeURIComponent(q.value)); if (seq !== searchSeq) return; clear(out).append(...(hits.length ? hits.map(hitRow) : [h('div', { class: 'muted' }, 'No matches in your messages, items or files.')])); } catch (e) { toast(e.message, { error: true }); }
   }, 300); });
   const { close } = dialog({ title: 'Search & commands', fullscreen: true, dismissable: true, content: [q, cmds, out], actions: [h('md-text-button', { onclick: () => close() }, 'Close')] });
   setTimeout(() => q.focus(), 100);
@@ -115,7 +124,7 @@ initShortcuts({ nav, refresh: () => route(), openSearch: searchDialog, newDefaul
 let reverting = false;
 window.addEventListener('hashchange', async () => {
   if (!hasToken() || reverting) { reverting = false; return; }
-  if (page.guard?.() && !(await confirmDialog('Discard unsaved changes?', 'You have settings changes that are not saved yet.', 'Discard'))) { reverting = true; location.hash = lastHash; return; }
+  if (page.guard?.() && !(await confirmDialog('Discard unsaved changes?', 'What you changed on this page is not saved yet.', 'Discard'))) { reverting = true; location.hash = lastHash; return; }
   route();
 });
 window.addEventListener('beforeunload', (e) => { if (hasToken() && page.guard?.()) { e.preventDefault(); e.returnValue = ''; } });

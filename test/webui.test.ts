@@ -2,7 +2,7 @@
 // None of these call the language model (no /chat, /ask or connector proposals).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -307,6 +307,17 @@ test('web build is in sync: every page/route the UI calls exists on the server',
   assert.ok(!/#c2478f|#6750a4/i.test(readFileSync(new URL('../src/web/assets/styles.css', import.meta.url), 'utf8')));
 });
 
+test('web UI: every icon the pages name is in the bundled set (a missing one draws an empty square)', () => {
+  const src = new URL('../web-src/src/', import.meta.url); const read = (f: string) => readFileSync(new URL(f, src), 'utf8');
+  const icons = JSON.parse(read('icons.generated.js').replace(/^export default /, '').replace(/;\s*$/, '')) as Record<string, string>;
+  const files = ['main.js', 'ui.js', 'shortcuts.js', 'markdown.js', ...readdirSync(new URL('pages/', src)).map((f) => 'pages/' + f)]; const missing: string[] = [];
+  for (const f of files) {
+    const js = read(f); const calls = [...js.matchAll(/\bicon\(([^()]*)\)/g)].flatMap((m) => [...m[1].replace(/[=!]==\s*'[^']*'/g, '').matchAll(/'([a-z][a-z0-9_-]*)'/g)].map((x) => x[1]));
+    const props = [...js.matchAll(/\b(?:icon|ic): '([a-z][a-z0-9_-]*)'/g)].map((m) => m[1]);
+    for (const n of [...calls, ...props]) if (!(icons[n] ?? icons[n.replace(/-fill$/, '')])) missing.push(`${f}: ${n}`);
+  }
+  assert.deepEqual(missing, []);
+});
 test('voice: a missing Whisper model is downloaded once automatically, then transcription is retried', async () => {
   const { transcribe } = await import('../src/voice.ts');
   const calls: string[] = []; let installed = false;

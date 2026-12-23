@@ -25,6 +25,18 @@ function add(e, kids) {
 /** Per-page hooks for the keyboard layer: the page sets `page.newAction`; main.js resets it on every navigation. */
 export const page = { newAction: null, guard: null, soft: null };
 export const clear = (e) => { e.replaceChildren(); return e; };
+/** Replaces a list's rows but keeps the keyboard selection on the same row (rows carry data-id), so a background refresh does not lose your place. */
+export function redraw(box, nodes) {
+  const id = box.querySelector('[data-sel].sel')?.dataset.id; clear(box).append(...nodes);
+  if (id) [...box.querySelectorAll('[data-sel]')].find((x) => x.dataset.id === id)?.classList.add('sel');
+}
+/** Random id. crypto.randomUUID only exists on https/localhost, and the server is often plain http on a tailnet. */
+export const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** Says what happened on the button itself for a moment ("Copied"), since plain confirmations are not shown as toasts. */
+export function flash(btn, text) {
+  const t = [...btn.childNodes].find((n) => n.nodeType === 3); if (!t) return;
+  btn._label ??= t.data; t.data = text; clearTimeout(btn._flash); btn._flash = setTimeout(() => { t.data = btn._label; }, 2000);
+}
 
 export function icon(name, cls = '') {
   const d = icons[name] ?? icons[name.replace(/-fill$/, '')];

@@ -32,7 +32,7 @@ Press `?` in the UI for the live list.
 |---|---|
 | `/` | jump to the text box on the current page (Home: quick capture, Items/Inbox: filter, Chat: message, Settings: filter, System: log filter); opens search where there is none |
 | `Ctrl/Cmd K` | search everything, even from inside a text box |
-| `g` then `h` `i` `c` `b` `a` `o` `y` `s` | Home, Items, Chat, Inbox, Approvals, Connectors, System, Settings |
+| `g` then `h` `i` `k` `b` `a` `o` `y` `s` | Home, Items, Code, Inbox, Approvals, Connectors, System, Settings |
 | `1`–`8` | the same pages by position |
 | `n` | new item / inbox message / connector (depending on the page) |
 | `j` `k` | select next / previous row; `Esc` clears |

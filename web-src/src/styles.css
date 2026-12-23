@@ -812,24 +812,25 @@ body.code-page button, body.code-page md-icon-button, body.code-page md-text-but
 @media (max-width: 400px) { .code-side-foot button { min-width: 0; padding: 10px 4px; gap: 4px; font-size: .8rem; } .code-side-foot .ic { width: 20px; height: 20px; } }   /* Usage · Resources · Server fit a 320 px screen */
 
 /* ---- Item page (unified tasks + tickets) ---- */
-.item-page { display: grid; gap: 16px; max-width: 880px; margin: 0 auto; }
+.item-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 880px; margin: 0 auto; }
 .item-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .item-head .s { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
-.sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .sec-head h2 { flex: 1; margin: 0; display: flex; align-items: center; gap: 8px; }
-.item-page .card { display: grid; gap: 12px; }
+.sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .sec-head h2 { flex: 1; margin: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+.item-page .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }   /* minmax(0): a long stage track scrolls inside the card instead of stretching it */
+.item-head .grow { flex: 1 1 0; min-width: 0; }
 .item-page .big { font-size: 1.15rem; }
 .item-page .form { display: grid; gap: 12px; } .item-page .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 600px) { .item-page .two { grid-template-columns: 1fr; } }
-.wf-pick { min-width: 180px; }
+.wf-pick { flex: 0 1 240px; width: auto; min-width: 0; }
 .track button.dot { position: relative; } .track button.dot::after { content: ''; position: absolute; inset: -12px; }   /* 46px touch target around the 22px dot */
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
 .prog { width: 100%; height: 44px; accent-color: var(--md-sys-color-primary); cursor: pointer; } .prog:disabled { opacity: .5; cursor: default; }
 .pct { font-weight: 700; font-variant-numeric: tabular-nums; }
 .timeline .t.comment { white-space: pre-wrap; font-weight: 500; }
-.num { font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface-variant); font-weight: 650; font-size: .8rem; }
+.row .num { font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface-variant); font-weight: 650; font-size: .8rem; }
 .tag.tagname { background: transparent; border: 1px solid var(--md-sys-color-outline-variant); }
 .mini-prog { display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: var(--md-sys-color-surface-container-highest); overflow: hidden; vertical-align: middle; } .mini-prog i { display: block; height: 100%; background: var(--md-sys-color-primary); }
-.facets { display: flex; gap: 10px; flex-wrap: wrap; } .facets:empty { display: none; } .facet { min-width: 150px; }
+.facets { display: flex; gap: 10px; flex-wrap: wrap; } .facets:empty { display: none; } .facet { flex: 0 1 240px; width: auto; min-width: 150px; }
 .wf-list { display: grid; gap: 8px; } .wf-row { display: flex; gap: 6px; align-items: center; } .wf-field { display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--md-sys-color-surface-container); }
 .wf-row md-outlined-select { min-width: 130px; }
 
@@ -1240,3 +1241,8 @@ body.code-page .code-session-head:has(.seg button[data-view=term][aria-pressed=t
 @media (max-width: 900px) { body.code-page .code-main > .code-term { margin: 2px 8px 10px; } body.code-page .term-host { padding: 8px 8px; border-radius: 10px; } }
 body.code-page .code-main .card h2, body.code-page .code-main h2 { font-family: var(--font); font-weight: 600; font-size: 1.05rem; }
 body.code-page .ubar-else { margin-top: 4px; }
+
+/* ---- built-in connections on a phone: the buttons go under the name, which otherwise shrinks to one letter per line ---- */
+@media (max-width: 600px) { .row[data-conn] { grid-template-columns: auto minmax(0, 1fr) !important; } .row[data-conn] > :last-child { grid-column: 1 / -1; } }
+/* ---- Code tab, wide screens: search and sign-out float in the top right corner; cards start below them (the session header makes room beside them) ---- */
+@media (min-width: 901px) { body.code-page .code-main > .card:first-child:not(.code-session-head) { margin-top: 56px; padding-right: 22px; } }

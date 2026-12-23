@@ -19,7 +19,7 @@ export async function setupDialog(integ, done) {
   const save = h('md-filled-button', { onclick: async () => {
     const r = await guarded(() => api(`/integrations/${g.id}/setup`, { method: 'POST', body: { text: box.value } })); if (!r) return;
     save.hidden = true; box.hidden = true;
-    clear(result).append(h('div', { class: 'card flat' }, h('b', {}, 'Saved: ' + r.saved.join(', ')), r.missing.length ? h('p', { class: 'muted' }, 'Still needed: ' + r.missing.join(', ') + '. Open this again and paste the rest.') : '', r.ignored.length ? h('p', { class: 'muted' }, 'I did not recognise: ' + r.ignored.join(' · ')) : '', h('p', { class: 'muted' }, 'Restart the assistant for it to start using this.'), h('md-filled-tonal-button', { onclick: () => { close(); restartServer(); } }, icon('restart_alt'), 'Restart now')));
+    clear(result).append(h('div', { class: 'card flat' }, h('b', {}, 'Saved: ' + r.saved.join(', ')), r.missing.length ? h('p', { class: 'muted' }, 'Still needed: ' + r.missing.join(', ') + '. Open this again and paste the rest.') : '', r.ignored.length ? h('p', { class: 'muted' }, 'I did not recognise: ' + r.ignored.join(' · ')) : '', h('p', { class: 'muted' }, 'Restart the assistant for it to start using this.'), h('md-filled-tonal-button', { onclick: () => { close(); restart(); } }, icon('restart_alt'), 'Restart now')));
     done?.(); } }, 'Save');
   const { close } = dialog({ title: 'Set up ' + g.name, fullscreen: true, content, actions: [h('md-text-button', { onclick: () => close() }, 'Close'), save] });
 }

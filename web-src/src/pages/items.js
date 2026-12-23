@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { workflowsDialog } from './workflows.js';
-import { h, icon, clear, fmtDate, ago, toLocalInput, empty, dialog, confirmDialog, guarded, chip, menu, debounce, state, page, rel, download, toast, fab, loadFailed, spinner } from '../ui.js';
+import { h, icon, clear, fmtDate, ago, toLocalInput, empty, dialog, confirmDialog, guarded, chip, menu, debounce, state, page, rel, download, toast, fab, loadFailed, spinner, redraw } from '../ui.js';
 
 const KIND_ICON = { ticket: 'confirmation_number', reminder: 'checklist', task: 'checklist' };
 const KIND_LABEL = { ticket: 'Ticket', reminder: 'Task', task: 'Task' };
@@ -30,7 +30,7 @@ export function itemRow(it, changed) {
     h('div', {}, h('div', { class: 't' }, it.title), h('div', { class: 's' }, itemMeta(it))),
     h('div', { class: 'acts' }, it.state === 'open' && h('md-filled-tonal-icon-button', { 'aria-label': 'Mark done', title: 'Mark done', onclick: () => act(() => api(`/items/${it.id}/complete`, { method: 'POST' }), 'Done'), }, icon('check')), more, menu(more, entries)));
   const drop = async () => { if (await confirmDialog('Drop this item?', it.title, 'Drop')) act(() => api(`/items/${it.id}/drop`, { method: 'POST' }), 'Dropped'); };
-  row.dataset.sel = '';
+  row.dataset.sel = ''; row.dataset.id = it.id;
   row._keys = { Enter: () => openItem(it), e: () => openItem(it), h: () => openItem(it),
     ...(it.state === 'open' && { x: () => act(() => api(`/items/${it.id}/complete`, { method: 'POST' }), 'Done'), Delete: drop, Backspace: drop,
       ...(it.kind === 'reminder' && { s: () => act(() => api(`/items/${it.id}/snooze`, { method: 'POST', body: { for: '2h' } }), 'Snoozed 2h') }) }) };
@@ -82,7 +82,7 @@ export default async function items(view) {
   const visible = () => data.filter((i) => (!q || (`#${i.number} ${i.title} ${i.detail} ${i.assignee} ${(i.tags ?? []).join(' ')}`).toLowerCase().includes(q)) && WHEN[when](i) && (!tag || i.tags?.includes(tag)) && (!who || i.assignee === who)).sort(sorters[sort]);
   const draw = () => {
     const rows = visible();
-    clear(list).append(...(rows.length ? rows.map((i) => itemRow(i, load)) : [empty('checklist', 'Nothing here', q || when ? 'No items match those filters.' : 'Nothing in this view yet. Press n to add something.')]));
+    redraw(list, (rows.length ? rows.map((i) => itemRow(i, load)) : [empty('checklist', 'Nothing here', q || when ? 'No items match those filters.' : 'Nothing in this view yet. Press n to add something.')]));
     search.setAttribute('supporting-text', data.length ? `${rows.length} of ${data.length}` : '');
     drawFacets();
   };
@@ -95,8 +95,9 @@ export default async function items(view) {
     t?.addEventListener('change', () => { tag = t.value; draw(); }); w?.addEventListener('change', () => { who = w.value; draw(); });
     clear(facetBox).append(...[t, w].filter(Boolean));
   };
-  let loaded = false;
-  async function load() { const p = new URLSearchParams({ state: st, limit: 500 }); if (kind) p.set('kind', kind); if (!loaded) clear(list).append(spinner()); const r = await guarded(() => api('/items?' + p)); if (!r) { if (!loaded) clear(list).append(loadFailed(load)); return; } loaded = true; data = r.items; draw(); }
+  let loaded = false, seq = 0;
+  // "Tasks" includes reminders: they are shown as tasks everywhere, so asking the server for kind=task alone would hide them.
+  async function load() { const my = ++seq; const p = new URLSearchParams({ state: st, limit: 500 }); if (kind === 'ticket') p.set('kind', kind); const only = kind; if (!loaded) clear(list).append(spinner()); const r = await guarded(() => api('/items?' + p)); if (my !== seq) return; if (!r) { if (!loaded) clear(list).append(loadFailed(load)); return; } loaded = true; data = only === 'task' ? r.items.filter((i) => i.kind !== 'ticket') : r.items; draw(); }
   const sortBtn = h('md-text-button', {}, icon('sort'), h('span', {}, 'Sort: ' + SORTS[sort]));
   const sortMenu = menu(sortBtn, Object.entries(SORTS).map(([k, l]) => ({ label: l, onclick: () => { sort = k; remember(); sortBtn.lastChild.textContent = 'Sort: ' + l; draw(); } })));
   const exportBtn = h('md-text-button', {}, icon('download'), h('span', {}, 'Export'));
@@ -107,7 +108,7 @@ export default async function items(view) {
   const quick = h('md-outlined-text-field', { label: 'Quick add a task — type and press Enter', 'aria-label': 'Quick add' }, h('span', { slot: 'leading-icon' }, icon('add')));
   quick.addEventListener('keydown', async (e) => {
     if (e.key !== 'Enter' || !quick.value.trim()) return; e.preventDefault(); const title = quick.value.trim(); quick.value = '';
-    if (await guarded(() => api('/items', { method: 'POST', body: { kind: 'task', title } }), 'Added')) load();
+    if (await guarded(() => api('/items', { method: 'POST', body: { kind: 'task', title } }), 'Added')) load(); else if (!quick.value) quick.value = title;   // not saved: give the text back
   });
   page.newAction = () => itemDialog(null, load);
   clear(view).append(h('div', { class: 'page-head' }, h('h1', { class: 'display' }, 'Items'), h('p', { class: 'muted title-m' }, 'Tasks and tickets in one place. A task becomes a ticket when it gets a stage or is partly done.')),
