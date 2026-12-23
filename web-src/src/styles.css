@@ -1250,7 +1250,7 @@ body.code-page .code-copy-msg { left: auto; right: 0; top: -4px; bottom: auto; o
 
 /* working line: the turning star, orange */
 .cc-spark, .cc-star { flex: none; width: 1.2em; color: var(--cc-orange); font: 1rem/1 var(--cc-mono); text-align: center; } .cc-star::before { content: '\273B'; }
-.cc-spark::before { content: '\273B'; animation: cc-spin 1.2s steps(1) infinite; } @keyframes cc-spin { 0% { content: '\00B7'; } 16% { content: '\2722'; } 33% { content: '\2733'; } 50% { content: '\2736'; } 66% { content: '\273B'; } 83% { content: '\273D'; } }
+.cc-spark::before { content: '\273B'; animation: cc-spin 1.2s steps(1) infinite alternate; } @keyframes cc-spin { 0% { content: '\00B7'; } 16% { content: '\2722'; } 33% { content: '\2733'; } 50% { content: '\2736'; } 66% { content: '\273B'; } 83% { content: '\273D'; } }
 body.code-page .code-working { font: .8125rem/1.5 var(--cc-mono); gap: 8px; align-items: center; } body.code-page .code-working .wlabel { background: none; animation: none; -webkit-text-fill-color: currentColor; color: var(--cc-orange); }
 .cc-int { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--cc-dim); cursor: pointer; } .cc-int:hover { text-decoration: underline; }
 
