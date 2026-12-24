@@ -18,6 +18,7 @@ services:
       - ./data:/data
       - ./claude-home:/home/node/.claude        # Claude Code login lives here (see README: one-time `claude login`)
       - /tmp/tmux-1000:/tmp/tmux-1000                # the host's tmux sockets: the Code tab finds Claude sessions you started in your own terminals
+      - /tmp:/host-tmp:ro                             # read-only: previews of files Claude makes in its scratch folders (only /tmp/claude-*/…/scratchpad/ is ever served)
       # The Code tab's projects. CODE_DIR is a folder on the host; CODE_MOUNT is where it appears in the container.
       # Use the SAME absolute path for both (e.g. /home/you) and projects keep their real paths, so tmux sessions, git and logs match the host.
       - ${CODE_DIR:-./workspace}:${CODE_MOUNT:-/workspace}

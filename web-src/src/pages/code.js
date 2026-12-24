@@ -32,33 +32,55 @@ const blobOf = (path) => { if (!blobs.has(path)) blobs.set(path, fetch('/code/fi
 const niceName = (path) => path.split('/').pop().replace(/^\d{10,}-/, '');
 const bytes = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 const saveAs = (url, name) => { const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); };
+// What a file is, for its thumbnail and viewer
+const VID = /\.(mp4|mov|webm)$/i, AUD = /\.(mp3|wav|m4a)$/i, PDF = /\.pdf$/i, TXT = /\.(txt|md|csv|tsv|log|json|html?|xml|xaml|ya?ml|toml|ini|conf|css|py|jsx?|mjs|cjs|tsx?|sh|bat|swift|java|kt|cs|rs|go|c|cpp|h|sql)$/i;
+const thumbOf = (path, page = 1) => fetch(`/code/thumb?path=${encodeURIComponent(path)}&page=${page}`, { headers: { authorization: 'Bearer ' + getToken() } }).then(async (r) => { if (!r.ok) throw new Error('missing'); return r.blob(); });
+const download = async (path) => { try { const b = await blobOf(path); saveAs(b.url, niceName(path)); } catch { toast('That file is no longer on the server.', { error: true }); } };
 function lightbox(path) {
-  const name = niceName(path); const img = h('img', { alt: name, class: 'lb-img' }); const dl = h('a', { class: 'lb-btn', title: 'Download', 'aria-label': 'Download', download: name }, icon('download'));
+  const name = niceName(path); const stage = h('div', { class: 'lb-stage' });
   const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  const box = h('div', { class: 'code-lightbox', role: 'dialog', 'aria-label': name, onclick: (e) => { if (e.target === box || e.target.classList.contains('lb-stage')) close(); } },
-    h('div', { class: 'lb-bar' }, h('span', { class: 'lb-name' }, name), dl, h('button', { class: 'lb-btn', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: close }, icon('close'))), h('div', { class: 'lb-stage' }, img));
+  const box = h('div', { class: 'code-lightbox', role: 'dialog', 'aria-label': name, onclick: (e) => { if (e.target === box || e.target === stage) close(); } },
+    h('div', { class: 'lb-bar' }, h('span', { class: 'lb-name' }, name), h('button', { class: 'lb-btn', type: 'button', title: 'Download', 'aria-label': 'Download', onclick: () => download(path) }, icon('download')), h('button', { class: 'lb-btn', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: close }, icon('close'))), stage);
   document.addEventListener('keydown', onKey, true); document.body.append(box);
-  blobOf(path).then((b) => { img.src = b.url; dl.href = b.url; }).catch(() => { img.replaceWith(h('p', { class: 'muted' }, 'This picture is no longer on the server.')); });
+  const gone = () => stage.replaceChildren(h('p', { class: 'muted' }, 'This file is no longer on the server.'));
+  if (PDF.test(path)) {   // pages drawn by the server, so it works the same on a phone
+    stage.classList.add('pages');
+    (async () => { for (let n = 1; n <= 30 && box.isConnected; n++) { try { const url = URL.createObjectURL(await thumbOf(path, n)); stage.append(h('img', { class: 'lb-page', src: url, alt: `${name}, page ${n}` })); } catch { if (n === 1) gone(); return; } } if (box.isConnected) stage.append(h('p', { class: 'muted' }, 'First 30 pages. Download the file to see the rest.')); })();
+  } else blobOf(path).then(async (b) => {
+    if (VID.test(path) || AUD.test(path)) stage.append(h(VID.test(path) ? 'video' : 'audio', { class: 'lb-img', src: b.url, controls: true, playsinline: true }));
+    else if (TXT.test(path)) { const t = (await b.blob.slice(0, 200000).text()) + (b.blob.size > 200000 ? '\n\n… (download for the rest)' : ''); stage.classList.add('pages'); stage.append(/\.md$/i.test(path) ? h('div', { class: 'lb-doc' }, md(t)) : h('pre', { class: 'lb-doc' }, t)); }
+    else stage.append(h('img', { class: 'lb-img', src: b.url, alt: name }));
+  }).catch(gone);
 }
 function attachCard(path) {
   const name = niceName(path); const ext = (/\.([A-Za-z0-9]+)$/.exec(name)?.[1] || 'file').toUpperCase();
   if (IMG.test(path)) {
     const card = h('button', { type: 'button', class: 'code-att pic', title: name, 'aria-label': 'View ' + name, onclick: () => lightbox(path) }, h('span', { class: 'att-ph' }, icon('image')));
-    blobOf(path).then((b) => { const im = h('img', { src: b.url, alt: name, loading: 'lazy' }); card.replaceChildren(im); }).catch(() => card.classList.add('gone'));
+    card.loaded = blobOf(path).then((b) => { card.replaceChildren(h('img', { src: b.url, alt: name, loading: 'lazy' })); });
+    card.loaded.catch(() => card.classList.add('gone'));
     return card;
   }
-  const meta = h('span', { class: 'att-meta' }, ext);
-  const card = h('button', { type: 'button', class: 'code-att file', title: 'Download ' + name, onclick: async () => { try { const b = await blobOf(path); saveAs(b.url, name); } catch { toast('That file is no longer on the server.', { error: true }); } } }, icon(/\.(zip|gz|tar|7z)$/i.test(name) ? 'inventory_2' : 'description'), h('span', { class: 'att-text' }, h('span', { class: 'att-name' }, name), meta), icon('download'));
-  blobOf(path).then((b) => { meta.textContent = ext + ' · ' + bytes(b.blob.size); }).catch(() => card.classList.add('gone'));
+  // everything else: a tile with a peek at the contents and the name under it
+  const opens = PDF.test(path) || VID.test(path) || AUD.test(path) || TXT.test(path);
+  const peek = h('span', { class: 'att-peek' }, icon(/\.(zip|gz|tar|7z|apk|dmg)$/i.test(name) ? 'inventory_2' : 'description'));
+  const card = h('button', { type: 'button', class: 'code-att doc', title: name, 'aria-label': (opens ? 'View ' : 'Download ') + name, onclick: () => (opens ? lightbox(path) : download(path)) }, peek, h('span', { class: 'att-cap' }, h('span', { class: 'att-name' }, name), h('span', { class: 'att-meta' }, ext)));
+  card.loaded = thumbOf(path).then(async (b) => {
+    if (b.type.startsWith('image/')) peek.replaceChildren(h('img', { src: URL.createObjectURL(b), alt: '' }));
+    else if (b.type.startsWith('text/')) peek.replaceChildren(h('span', { class: 'att-lines' }, await b.text()));
+  });
+  card.loaded.catch(() => card.classList.add('gone'));
   return card;
 }
-/** Pictures Claude refers to (reads, writes, screenshots it mentions): small previews that open in the viewer. Paths the server can't show are dropped quietly. */
-const PIC_PATH = /(?<![\w@/.-])(\/(?:[\w.@+-]+\/)*[\w.@+-]+\.(?:png|jpe?g|gif|webp|bmp|avif))(?![\w/])/gi;
-const picturePaths = (...texts) => { const seen = new Set(); for (const t of texts) for (const m of String(t || '').matchAll(PIC_PATH)) { const p = m[1].trim(); if (!p.includes('/.claude-uploads/')) seen.add(p); if (seen.size >= 6) return [...seen]; } return [...seen]; };
-function pictureRow(paths) {
-  if (!paths.length) return null; const row = h('div', { class: 'code-atts code-refpics' });
-  for (const p of paths) { const c = attachCard(p); row.append(c); blobOf(p).catch(() => { c.remove(); if (!row.childElementCount) row.remove(); }); }
+/** Files Claude reads, makes or mentions. Paths the server can't show are dropped quietly. */
+const MEDIA = 'png|jpe?g|gif|webp|bmp|avif|svg|pdf|mp4|mov|webm|mp3|wav|m4a|docx?|xlsx?|pptx?|zip|apk|dmg';
+const DOCS = 'txt|md|csv|html';
+const pathRx = (kinds, relative) => new RegExp(`(?<![\\w@:/.~-])((?:/|${relative ? '(?:\\./)?(?=[\\w@+-])' : '(?!)'})(?:[\\w.@+-]+/)*[\\w.@+-]+\\.(?:${kinds}))(?![\\w/])`, 'gi');
+const ABS = pathRx(`${MEDIA}|${DOCS}`, false), REL = pathRx(MEDIA, true), ABS_MEDIA = pathRx(MEDIA, false);
+const found = (rxs, texts) => { const seen = []; for (const t of texts) for (const rx of rxs) for (const m of String(t || '').matchAll(rx)) if (!m[1].includes('/.claude-uploads/')) seen.push(m[1]); return seen; };
+function fileRow(paths) {
+  const list = [...new Set(paths)].slice(0, 8); if (!list.length) return null; const row = h('div', { class: 'code-atts code-refpics' });
+  for (const p of list) { const c = attachCard(p); row.append(c); c.loaded.catch(() => { c.remove(); if (!row.childElementCount) row.remove(); }); }
   return row;
 }
 /** A message you sent: its attachment lines as cards, the rest as text. */
@@ -500,7 +522,17 @@ export default async function code(view) {
       msgs.addEventListener('scroll', () => { const t = msgs.scrollTop; if (t < lastTop - 2 && !atEnd()) stick = false; else if (atEnd()) stick = true; lastTop = t; jump.hidden = stick; }, { passive: true }); }
     const projPath = (p.path || '').replace(/\/$/, '');
     const rel = (f) => (projPath && String(f).startsWith(projPath + '/') ? String(f).slice(projPath.length + 1) : projPath.startsWith('/private/') && String(f).startsWith(projPath.slice(8) + '/') ? String(f).slice(projPath.length - 7) : String(f));   // (macOS: /var is /private/var)
-    const toolCard = toolCards({ rel, pictures: (...t) => pictureRow(picturePaths(...t)) });
+    const abs = (f) => (String(f).startsWith('/') ? String(f) : projPath + '/' + String(f).replace(/^\.\//, ''));
+    /** Previews under a tool call: the file it read or wrote, then files it names (its input and output). */
+    const toolFiles = (b, result) => {
+      const i = b.input || {}; const own = String(i.file_path || i.notebook_path || ''); const list = [];
+      if (own && !result.isError && (b.name === 'Write' || b.name === 'Read' && new RegExp(`\\.(${MEDIA}|${DOCS})$`, 'i').test(own))) list.push(own);
+      if (b.name === 'SendUserFile') list.push(...[i.files, i.file_path].flat().filter((f) => typeof f === 'string'));
+      if (!['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'MultiEdit', 'Grep', 'Glob'].includes(b.name)) list.push(...found([ABS_MEDIA, REL], [JSON.stringify(i).replace(/\\n/g, ' ').slice(0, 1500)]));
+      if (!['Grep', 'Glob', 'Edit', 'MultiEdit'].includes(b.name) && !(b.name === 'Read' && own)) list.push(...found([ABS_MEDIA], [String(result.text || '').slice(0, 4000)]));
+      return fileRow(list.map(abs));
+    };
+    const toolCard = toolCards({ rel, files: toolFiles });
     const copy = async (text, btn) => { try { await navigator.clipboard.writeText(text); } catch { const t = h('textarea', {}); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); } catch { /* ignore */ } t.remove(); } const old = btn.firstChild; btn.replaceChildren(icon('check')); setTimeout(() => btn.replaceChildren(old), 1200); };
     /** Copy buttons: one on every code block, one on the whole reply (appears on hover). */
     function decorate(el, text) {
@@ -516,7 +548,7 @@ export default async function code(view) {
       if (m.t === 'note' && m.kind === 'compact') return void into.append(h('div', { class: 'code-compact', role: 'separator' }, h('span', { class: 'wave' }), h('span', { class: 'lbl' }, icon(/clear/i.test(m.text) ? 'cleaning_services' : 'compress'), m.text || 'Conversation compacted'), h('span', { class: 'wave' })));
       if (m.t === 'note') return void into.append(h('div', { class: 'code-note' }, m.text));
       if (m.t === 'assistant') for (const b of m.blocks) {
-        if (b.type === 'text') { const el = h('div', { class: 'bubble bot code-bot' }, md(b.text)); decorate(el, b.text); const pr = pictureRow(picturePaths(b.text)); if (pr) el.append(pr); into.append(el); }
+        if (b.type === 'text') { const el = h('div', { class: 'bubble bot code-bot' }, md(b.text)); decorate(el, b.text); const pr = fileRow(found([ABS, REL], [b.text]).map(abs)); if (pr) el.append(pr); into.append(el); }
         else if (b.type === 'thinking') into.append(h('details', { class: 'code-think' }, h('summary', {}, 'Thinking'), h('div', { class: 'muted' }, md(b.text))));
         else { const card = toolCard(b); tools.set(b.id, card); if (orphans.has(b.id)) { card.result(orphans.get(b.id)); orphans.delete(b.id); } into.append(card); }
       }

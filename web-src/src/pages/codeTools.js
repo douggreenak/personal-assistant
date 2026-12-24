@@ -22,8 +22,8 @@ export function todoList(todos) {
   return h('ul', { class: 'cc-todos' }, todos.map((t) => h('li', { class: t.status || 'pending' }, h('span', { class: 'bx', 'aria-label': t.status === 'completed' ? 'Done' : t.status === 'in_progress' ? 'In progress' : 'To do' }), h('span', {}, (t.status === 'in_progress' && (t.doing || t.activeForm)) || t.text || t.content || ''))));
 }
 
-/** @param rel makes a path relative to the project  @param pictures (text…) → a row of picture previews, or null */
-export function toolCards({ rel, pictures }) {
+/** @param rel makes a path relative to the project  @param files (call, result) → a row of file previews, or null */
+export function toolCards({ rel, files }) {
   const fileOf = (i) => rel(String(i.file_path || i.path || i.notebook_path || ''));
   function title(b) {
     const i = b.input || {}, n = b.name; const mcp = /^mcp__(.+?)__(.+)$/.exec(n);
@@ -83,12 +83,11 @@ export function toolCards({ rel, pictures }) {
     else if (b.name === 'ExitPlanMode' && i.plan) prev.append(h('div', { class: 'cc-plan' }, md(String(i.plan))));
     else if (b.name === 'AskUserQuestion') prev.append(elbow(...(Array.isArray(i.questions) ? i.questions : []).map((q) => h('div', {}, '· ' + (q?.question || '')))));
     const keep = prev.childNodes.length > 0; const wait = keep ? null : elbow(h('span', { class: 'cc-dim' }, b.name === 'Agent' || b.name === 'Task' ? 'Working…' : 'Running…')); if (wait) prev.append(wait);
-    const pics = pictures(fileOf(i), b.name === 'Bash' ? '' : JSON.stringify(i).replace(/\\n/g, ' ').slice(0, 1500)); if (pics) el.append(pics);
     el.result = (m) => {
       el.classList.remove('pending'); el.classList.toggle('error', !!m.isError); wait?.remove(); if (m.patch) more.querySelector('.cc-asked')?.closest('.cc-elbow').remove();
       if (!isTodo(b.name) || m.isError) prev.append(elbow(brief(b, m)));
       if (!isTodo(b.name)) more.append(elbow(full(m)));
-      const p = pictures(String(m.text || '').slice(0, 4000)); if (p && !pics) el.append(p);
+      const row = files(b, m); if (row) el.append(row);   // only now: before the result, a file being written isn't there yet
     };
     return el;
   };

@@ -420,7 +420,7 @@ main { position: relative; }
 
 .code-only { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 8px; border-radius: 16px; font-size: .85rem; border: 1px solid var(--md-sys-color-outline-variant); } .code-only .ic { width: 18px; height: 18px; }
 .code-only[aria-pressed=true] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); border-color: transparent; } .code-only:focus-visible { outline: 2px solid var(--md-sys-color-primary); }
-.replies-only .cc-tool, .replies-only .cc-out, .replies-only .cc-recap, .replies-only .code-think, .replies-only .code-cmdout, .replies-only .code-user.cmd, .replies-only .code-note { display: none; }
+.replies-only .cc-tool:not(:has(> .code-atts)), .replies-only .cc-tool > :not(.code-atts), .replies-only .cc-out, .replies-only .cc-recap, .replies-only .code-think, .replies-only .code-cmdout, .replies-only .code-user.cmd, .replies-only .code-note { display: none; }
 
 .code-older { all: unset; cursor: pointer; align-self: center; display: inline-flex; gap: 4px; align-items: center; padding: 6px 14px; border-radius: 16px; font-size: .85rem; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-primary); } .code-older[hidden] { display: none; }
 
@@ -1309,6 +1309,20 @@ body.code-page .code-perm .code-perm-btns:has(.cc-opt) { gap: 2px; margin-inline
 body.code-page .code-session-head .code-chips { margin-right: 8px; }
 body.code-page .code-msgs .code-bot > :first-child { margin-top: 0; }   /* a reply that opens with a heading sits level with its ● */
 body.code-page .code-session-head h2.code-title { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Code tab: thumbnails for files that aren't pictures, and their viewer */
+.code-att.doc { display: flex; flex-direction: column; width: 140px; border: 1px solid var(--md-sys-color-outline-variant); }
+.code-att.doc:hover { filter: brightness(1.08); } .code-att.doc.gone { opacity: .55; }
+.att-peek { display: grid; place-items: center; width: 100%; height: 76px; overflow: hidden; background: var(--md-sys-color-surface-container-low); }
+.att-peek > img { width: 100%; height: 100%; object-fit: cover; object-position: top; } .att-peek > .ic { width: 28px; height: 28px; opacity: .6; }
+.att-lines { align-self: stretch; justify-self: stretch; box-sizing: border-box; padding: 6px 8px; overflow: hidden; white-space: pre-wrap; word-break: break-all; font: 7px/1.35 var(--cc-mono, monospace); color: var(--md-sys-color-on-surface-variant); }
+.att-cap { display: flex; flex-direction: column; padding: 5px 8px 6px; min-width: 0; text-align: left; } .att-cap .att-name { font-size: .76rem; }
+.replies-only .cc-tool > .code-atts { margin-left: 0; }
+.lb-stage.pages { display: block; overflow: auto; text-align: center; }
+.lb-page { display: block; max-width: min(100%, 900px); margin: 0 auto 12px; background: #fff; border-radius: 4px; }
+.lb-doc { max-width: 860px; margin: 0 auto; padding: 18px 20px; text-align: left; border-radius: 10px; background: var(--md-sys-color-surface, #181818); color: var(--md-sys-color-on-surface, #ececec); }
+pre.lb-doc { white-space: pre-wrap; word-break: break-word; font: .8rem/1.5 var(--cc-mono, monospace); }
+.code-att.doc .att-cap { font-family: var(--font); }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
