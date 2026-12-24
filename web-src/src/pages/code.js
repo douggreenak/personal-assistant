@@ -12,7 +12,7 @@ import { FitAddon } from '@xterm/addon-fit';
 const LAST = 'code_last_project';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
-const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n || 0)));
+const kfmt = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(Math.round(n || 0)));
 const usd = (n) => '$' + (n < 10 ? n.toFixed(2) : n.toFixed(0));
 /** Question options that ask for words rather than a choice. */
 /** A choice in one of Claude Code's menus: "Opus    Opus 5.6 · For complex work" is a name and, after the gap, what it means. */
@@ -88,6 +88,24 @@ function userBody(text) {
   const paths = []; const rest = String(text).replace(ATT, (_, p) => { paths.push(p); return ''; }).trim();
   const parts = []; if (paths.length) parts.push(h('div', { class: 'code-atts' }, ...paths.map(attachCard))); if (rest) parts.push(md(rest));
   return parts.length ? parts : [md(text)];
+}
+
+// Rough sizes in tokens, for scale on the Usage page (prose ≈ 1.33 tokens a word; source code ≈ 4 bytes a token)
+const WORKS = [
+  ['The Great Gatsby', 63e3], ['The Hobbit', 127e3], ['the original Doom source code', 350e3], ['The Lord of the Rings', 640e3], ['War and Peace', 780e3], ['the King James Bible', 1.04e6],
+  ['the complete works of Shakespeare', 1.2e6], ['the Harry Potter series', 1.45e6], ['A Song of Ice and Fire (five books)', 2.35e6], ['SQLite (the one-file source)', 2.5e6], ['The Wheel of Time', 5.9e6],
+  ['the Encyclopaedia Britannica', 58e6], ['the Linux kernel source', 400e6], ['English Wikipedia (article text)', 6.5e9],
+];
+const times = (n) => (n >= 100 ? Math.round(n).toLocaleString() : n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n >= 0.01 ? n.toFixed(2) : '<0.01') + '×';
+function scaleCard(t) {
+  const wrote = t.output, all = t.input + t.output + t.cacheRead + t.cacheWrite; if (!all) return '';
+  const line = (lead, n, name, size) => h('p', {}, lead + ' ', h('b', {}, times(n / size)), ' ' + name + '.');
+  return h('div', { class: 'card' }, h('h2', {}, icon('menu_book'), 'For scale'),
+    line('Claude has written about', wrote, 'The Lord of the Rings', 640e3),
+    line('Counting everything it has read and re-read, you have used', all, 'the Linux kernel source', 400e6),
+    h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Compared with'), h('th', {}, 'Its tokens'), h('th', {}, 'Written'), h('th', {}, 'All used'))),
+      h('tbody', {}, WORKS.map(([name, size]) => h('tr', {}, h('td', {}, name[0].toUpperCase() + name.slice(1)), h('td', {}, kfmt(size)), h('td', {}, times(wrote / size)), h('td', {}, times(all / size)))))),
+    h('div', { class: 'help' }, `All time: ${kfmt(wrote)} tokens written, ${kfmt(all)} used in total (mostly cached re-reading). Book and code sizes are rough estimates.`));
 }
 
 let codeSeq = 0;
@@ -283,6 +301,7 @@ export default async function code(view) {
       clear(tokBox).append(h('div', { class: 'grid cols-3' }, ['Today', 'Last 7 days', 'All time'].map((l, i) => { const x = [u.today, u.week, u.total][i]; return h('div', { class: 'card ucard' }, h('div', { class: 'muted' }, l), h('div', { class: 'title-l' }, kfmt(x.input + x.output + x.cacheRead + x.cacheWrite) + ' tokens'), h('div', { class: 'muted s' }, tot(x))); })),
         h('div', { class: 'card' }, h('h2', {}, icon('bar_chart'), 'Last 14 days'), h('div', { class: 'chart', role: 'img', 'aria-label': 'Tokens per day' }, u.days.map((d) => h('div', { class: 'col', title: `${d.day}: ${kfmt(d.input + d.output + d.cacheWrite)} tokens (≈${usd(d.cost)})` }, h('div', { class: 'bar', style: `height:${Math.max(2, Math.round(((d.input + d.output + d.cacheWrite) / max) * 100))}%` }), h('div', { class: 'lbl' }, d.day.slice(8))))),
           h('div', { class: 'help' }, 'Counted from the conversation files of sessions run here, plus any other machine that reports in (each API message once) and saved in the database, so history is kept for all time. Cost is an estimate from list prices — a subscription is not billed per token.')),
+        scaleCard(u.total),
         h('div', { class: 'grid cols-2' }, h('div', { class: 'card' }, h('h2', {}, 'By project'), table(u.byProject, 'Project')), h('div', { class: 'card' }, h('h2', {}, 'By model'), table(u.byModel, 'Model'))),
         ...(u.byMachine && u.byMachine.length > 1 ? [h('div', { class: 'card' }, h('h2', {}, icon('computer'), 'By machine'), table(u.byMachine, 'Machine'), h('div', { class: 'help' }, 'Other computers report their own Claude Code usage with the small script in scripts/claude-usage-report.mjs (see docs/remote-usage.md). Plan limits above already count every device on your account.'))] : []),
         h('div', { class: 'card' }, h('h2', {}, 'Busiest sessions'), table(u.sessions, 'Session'))); };
