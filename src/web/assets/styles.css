@@ -1323,6 +1323,7 @@ body.code-page .code-session-head h2.code-title { display: block; max-width: 100
 .lb-doc { max-width: 860px; margin: 0 auto; padding: 18px 20px; text-align: left; border-radius: 10px; background: var(--md-sys-color-surface, #181818); color: var(--md-sys-color-on-surface, #ececec); }
 pre.lb-doc { white-space: pre-wrap; word-break: break-word; font: .8rem/1.5 var(--cc-mono, monospace); }
 .code-att.doc .att-cap { font-family: var(--font); }
+.scale-kind { min-width: min(280px, 100%); }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.

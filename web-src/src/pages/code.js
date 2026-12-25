@@ -97,15 +97,29 @@ const WORKS = [
   ['the Encyclopaedia Britannica', 58e6], ['the Linux kernel source', 400e6], ['English Wikipedia (article text)', 6.5e9],
 ];
 const times = (n) => (n >= 100 ? Math.round(n).toLocaleString() : n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n >= 0.01 ? n.toFixed(2) : '<0.01') + '×';
-function scaleCard(t) {
-  const wrote = t.output, all = t.input + t.output + t.cacheRead + t.cacheWrite; if (!all) return '';
-  const line = (lead, n, name, size) => h('p', {}, lead + ' ', h('b', {}, times(n / size)), ' ' + name + '.');
-  return h('div', { class: 'card' }, h('h2', {}, icon('menu_book'), 'For scale'),
-    line('Claude has written about', wrote, 'The Lord of the Rings', 640e3),
-    line('Counting everything it has read and re-read, you have used', all, 'the Linux kernel source', 400e6),
-    h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Compared with'), h('th', {}, 'Its tokens'), h('th', {}, 'Written'), h('th', {}, 'All used'))),
-      h('tbody', {}, WORKS.map(([name, size]) => h('tr', {}, h('td', {}, name[0].toUpperCase() + name.slice(1)), h('td', {}, kfmt(size)), h('td', {}, times(wrote / size)), h('td', {}, times(all / size)))))),
-    h('div', { class: 'help' }, `All time: ${kfmt(wrote)} tokens written, ${kfmt(all)} used in total (mostly cached re-reading). Book and code sizes are rough estimates.`));
+// Which tokens the "For scale" card counts: [id, menu label, how many, how the sentence starts]
+const KINDS = [
+  ['all', 'All tokens', (t) => t.input + t.output + t.cacheRead + t.cacheWrite, 'Counting every token, you have used about'],
+  ['output', 'Output (written by Claude)', (t) => t.output, 'Claude has written about'],
+  ['input', 'Input (new, not cached)', (t) => t.input, 'Claude has been sent, outside the cache, about'],
+  ['cacheRead', 'Cache read (re-reading)', (t) => t.cacheRead, 'Claude has re-read from the cache about'],
+  ['cacheWrite', 'Cache write (newly cached)', (t) => t.cacheWrite, 'Claude has stored in the cache about'],
+];
+/** One card for the life of the page; `update(totals)` refreshes its numbers. Only this card follows the drop-down. */
+function scaleCard() {
+  let totals = null, kind = lsGet('code-scale-kind'); if (!KINDS.some(([id]) => id === kind)) kind = 'all';
+  const sel = h('md-outlined-select', { label: 'Count', class: 'scale-kind' }, ...KINDS.map(([id, label]) => h('md-select-option', { value: id, selected: id === kind || undefined }, h('div', { slot: 'headline' }, label))));
+  const out = h('div', {}); const card = h('div', { class: 'card' }, h('h2', {}, icon('menu_book'), 'For scale'), sel, out);
+  const draw = () => {
+    if (!totals) return; const [, , count, lead] = KINDS.find(([id]) => id === kind); const n = count(totals);
+    const line = (start, name, size) => h('p', {}, start + ' ', h('b', {}, times(n / size)), ' ' + name + '.');
+    clear(out).append(line(lead, 'The Lord of the Rings', 640e3), line('That is', 'the Linux kernel source', 400e6),
+      h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Compared with'), h('th', {}, 'Its tokens'), h('th', {}, 'Times'))),
+        h('tbody', {}, WORKS.map(([name, size]) => h('tr', {}, h('td', {}, name[0].toUpperCase() + name.slice(1)), h('td', {}, kfmt(size)), h('td', {}, times(n / size)))))),
+      h('div', { class: 'help' }, `All time: ${kfmt(n)} tokens of this kind. Book and code sizes are rough estimates.`));
+  };
+  sel.addEventListener('change', () => { kind = sel.value; lsSet('code-scale-kind', kind); draw(); sel.blur(); });
+  return { el: card, update: (t) => { totals = t; draw(); } };
 }
 
 let codeSeq = 0;
@@ -294,14 +308,16 @@ export default async function code(view) {
     const loadPlan = async (force) => { clear(planBox).append(spinner('Reading plan usage')); try { const p = await api('/code/usage/plan' + (force ? '?force=1' : ''));
       clear(planBox).append(...(p.data ? [...p.data.sections.map((s) => h('div', { class: 'ubar' }, h('div', { class: 'field-row' }, h('div', { class: 't' }, s.label), h('div', { class: 'muted' }, s.percent + '% used' + (s.resets ? ' · resets ' + s.resets : ''))), h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': s.percent, 'aria-label': s.label }, h('div', { style: `width:${Math.min(100, s.percent)}%`, class: s.percent >= 90 ? 'hot' : '' })), elseLine((p.elsewhere || []).find((x) => x.label === s.label)))),
         (p.elsewhere || []).some((x) => x.status === 'learning') ? h('div', { class: 'help' }, `Still learning how this computer's usage maps to your plan, to estimate what comes from elsewhere (${Math.min(...p.elsewhere.filter((x) => x.status === 'learning').map((x) => x.ratios))} of ${p.elsewhere[0].needed} readings; it needs the plan to move while you work).`) : '', h('div', { class: 'help' }, `Read from Claude Code's /usage screen ${p.cached ? '(cached) ' : ''}at ${fmtDate(new Date(p.at).toISOString())}. Reading it costs nothing.`)] : [h('div', { class: 'err' }, p.error || 'Not available.')])); } catch (e) { clear(planBox).append(h('div', { class: 'err' }, e.message)); } };
-    const loadTok = async () => { const u = await guarded(() => api('/code/usage?days=14')); if (!u) return;
+    const scale = scaleCard();
+    const loadTok = async () => { const u = await guarded(() => api('/code/usage?days=14')); if (!u || scale.el.matches(':focus-within')) return;   // (redrawing would shut the open drop-down)
+      scale.update(u.total);
       const max = Math.max(1, ...u.days.map((d) => d.input + d.output + d.cacheWrite));
       const tot = (x) => `${kfmt(x.input + x.output)} in/out · ${kfmt(x.cacheRead + x.cacheWrite)} cached · ≈${usd(x.cost)}`;
       const table = (rows, label) => h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, h('th', {}, label), h('th', {}, 'Tokens'), h('th', {}, 'Cached'), h('th', {}, 'Cost'))), h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, h('td', {}, r.key ?? r.title + ' · ' + r.project + (r.machine ? ' · ' + r.machine : '')), h('td', {}, kfmt(r.tokens ?? (r.input + r.output))), h('td', {}, r.tokens != null ? '' : kfmt(r.cacheRead + r.cacheWrite)), h('td', {}, usd(r.cost)))) : [h('tr', {}, h('td', { colspan: 4, class: 'muted' }, 'Nothing yet.'))]));
       clear(tokBox).append(h('div', { class: 'grid cols-3' }, ['Today', 'Last 7 days', 'All time'].map((l, i) => { const x = [u.today, u.week, u.total][i]; return h('div', { class: 'card ucard' }, h('div', { class: 'muted' }, l), h('div', { class: 'title-l' }, kfmt(x.input + x.output + x.cacheRead + x.cacheWrite) + ' tokens'), h('div', { class: 'muted s' }, tot(x))); })),
         h('div', { class: 'card' }, h('h2', {}, icon('bar_chart'), 'Last 14 days'), h('div', { class: 'chart', role: 'img', 'aria-label': 'Tokens per day' }, u.days.map((d) => h('div', { class: 'col', title: `${d.day}: ${kfmt(d.input + d.output + d.cacheWrite)} tokens (≈${usd(d.cost)})` }, h('div', { class: 'bar', style: `height:${Math.max(2, Math.round(((d.input + d.output + d.cacheWrite) / max) * 100))}%` }), h('div', { class: 'lbl' }, d.day.slice(8))))),
           h('div', { class: 'help' }, 'Counted from the conversation files of sessions run here, plus any other machine that reports in (each API message once) and saved in the database, so history is kept for all time. Cost is an estimate from list prices — a subscription is not billed per token.')),
-        scaleCard(u.total),
+        u.total.input + u.total.output + u.total.cacheRead + u.total.cacheWrite ? scale.el : '',
         h('div', { class: 'grid cols-2' }, h('div', { class: 'card' }, h('h2', {}, 'By project'), table(u.byProject, 'Project')), h('div', { class: 'card' }, h('h2', {}, 'By model'), table(u.byModel, 'Model'))),
         ...(u.byMachine && u.byMachine.length > 1 ? [h('div', { class: 'card' }, h('h2', {}, icon('computer'), 'By machine'), table(u.byMachine, 'Machine'), h('div', { class: 'help' }, 'Other computers report their own Claude Code usage with the small script in scripts/claude-usage-report.mjs (see docs/remote-usage.md). Plan limits above already count every device on your account.'))] : []),
         h('div', { class: 'card' }, h('h2', {}, 'Busiest sessions'), table(u.sessions, 'Session'))); };
