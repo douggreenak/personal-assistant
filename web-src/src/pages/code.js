@@ -423,9 +423,10 @@ export default async function code(view) {
       closePick(); setText(''); files = []; drawFiles(); histAt = -1; armed = 0; drawShell(); stick = true;
       try {
         let full = text; for (const f of ok) full = `${full}${full ? '\n' : ''}@${f.path}`;
-        const sent = await api(`${base}/send`, { method: 'POST', body: { text: full } }); if (sent?.queued) poll(); if (/^\/clear\s*$/.test(full.trim())) { skipClearNote = true; addMsg({ t: 'note', id: 'clear-' + Date.now(), ts: '', text: 'Conversation cleared', kind: 'compact' }); }   // show the separator now, not only once the next message creates the new conversation file
-        pendingCmd = full.startsWith('/') ? { cmd: full.split('\n')[0].trim(), at: Date.now() } : null; remember(typed); poll(); setTimeout(poll, 250); setTimeout(poll, 700);
-      } catch (e) { toast(e.message, { error: true }); setText([typed, ta.value].filter(Boolean).join('\n')); files = [...sentFiles, ...files]; drawFiles(); } finally { sendBtn.disabled = false; ta.focus({ preventScroll: true }); }
+        if (!/^[\/!]/.test(full)) addSending(full);
+        const res = await api(`${base}/send`, { method: 'POST', body: { text: full } }); if (res?.queued) poll(); if (/^\/clear\s*$/.test(full.trim())) { skipClearNote = true; addMsg({ t: 'note', id: 'clear-' + Date.now(), ts: '', text: 'Conversation cleared', kind: 'compact' }); }   // show the separator now, not only once the next message creates the new conversation file
+        pendingCmd = full.startsWith('/') ? { cmd: full.split('\n')[0].trim(), at: Date.now() } : null; remember(typed); poll(); setTimeout(poll, 150); setTimeout(poll, 400); setTimeout(poll, 800);
+      } catch (e) { sent(text); sending = sending.filter((x) => !x.key.startsWith(flat(text))); drawQueue(lastQ, lastTyped); toast(e.message, { error: true }); setText([typed, ta.value].filter(Boolean).join('\n')); files = [...sentFiles, ...files]; drawFiles(); } finally { sendBtn.disabled = false; ta.focus({ preventScroll: true }); }
     }
     async function fetchUpload(im) { const bytes = Uint8Array.from(atob(im.data), (c) => c.charCodeAt(0)); return api(`/code/sessions/${sid}/upload?name=${encodeURIComponent(im.name)}`, { method: 'POST', raw: bytes }); }
     ta.addEventListener('keydown', (e) => {
@@ -577,7 +578,7 @@ export default async function code(view) {
     function addMsg(m, into = msgs) {
       if (m.t === 'title') { if (into !== msgs) return; title = m.title; titleEl.textContent = title; return; }
       if (m.t === 'mode') return;
-      if (m.t === 'user') { if (into === msgs && started) remember(m.command === '!' ? '!' + m.text.slice(2) : m.text); return void into.append(h('div', { class: 'bubble me code-user' + (m.command === '!' ? ' sh' : m.command ? ' cmd' : '') }, m.command ? h('code', {}, m.command === '!' ? m.text.slice(2) : m.text) : userBody(m.text))); }
+      if (m.t === 'user') { if (into === msgs) sent(m.text); if (into === msgs && started) remember(m.command === '!' ? '!' + m.text.slice(2) : m.text); return void into.append(h('div', { class: 'bubble me code-user' + (m.command === '!' ? ' sh' : m.command ? ' cmd' : '') }, m.command ? h('code', {}, m.command === '!' ? m.text.slice(2) : m.text) : userBody(m.text))); }
       if (m.t === 'note' && m.kind === 'output') { const last = into.lastElementChild; if (last?.classList.contains('code-cmdout')) last.remove(); pendingCmd = null; const all = m.text.split('\n'); const pre = h('pre', { class: 'cc-pre plain' }, all.slice(0, 14).join('\n')); const more = all.length > 14 ? h('button', { type: 'button', class: 'cc-more', onclick: () => { pre.textContent = m.text; more.remove(); } }, `… +${all.length - 14} lines`) : ''; return void into.append(h('div', { class: 'cc-elbow cc-out' }, h('div', { class: 'cc-body' }, pre, more))); }
       if (m.t === 'note' && m.kind === 'recap') return void into.append(h('div', { class: 'cc-recap' }, h('b', {}, 'Recap: '), m.text));
       if (m.t === 'note' && m.kind === 'compact') return void into.append(h('div', { class: 'code-compact', role: 'separator' }, h('span', { class: 'wave' }), h('span', { class: 'lbl' }, icon(/clear/i.test(m.text) ? 'cleaning_services' : 'compress'), m.text || 'Conversation compacted'), h('span', { class: 'wave' })));
@@ -591,12 +592,19 @@ export default async function code(view) {
     }
     // messages still waiting for Claude to finish: dotted outline (like a scheduled iMessage) at the end of the chat until they go in
     const queueEl = h('div', { class: 'code-queue' }); let queueSig = '';
+    // Your message is on screen the moment you press Send (or leaves the queue), and stays until the conversation file has it
+    let sending = [], lastQ = [], lastTyped = []; const deleted = new Set();
+    const flat = (t) => String(t).replace(/\s+/g, ' ').trim();
+    const sent = (text) => { sending = sending.filter((x) => x.key !== flat(text)); };
+    const addSending = (text) => { sending.push({ text, key: flat(text), at: Date.now() }); drawQueue(lastQ, lastTyped); };
     function drawQueue(q, typed = []) {
-      const sig = [q.length, ...q, ...typed].join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
-      clear(queueEl).append(...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))),
+      for (const t of lastQ) if (!q.includes(t) && !deleted.delete(t) && !typed.includes(t)) sending.push({ text: t, key: flat(t), at: Date.now() });   // it just went in
+      lastQ = q; lastTyped = typed; const waiting = new Set([...q, ...typed].map(flat)); sending = sending.filter((x) => !waiting.has(x.key) && Date.now() - x.at < 15000);
+      const sig = [q.length, typed.length, ...q, ...typed, ...sending.map((x) => x.key)].join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
+      clear(queueEl).append(...sending.map((x) => h('div', { class: 'bubble me code-user sending' }, userBody(x.text))), ...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { deleted.add(t); try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))),
         // typed straight into Claude Code (the terminal): it holds these itself, so they can't be deleted from here
         ...typed.map((t) => h('div', { class: 'bubble me code-user queued', title: 'Claude reads this at its next step' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting'))));
-      msgs.append(queueEl); if (q.length + typed.length && stick) msgs.scrollTop = msgs.scrollHeight;
+      msgs.append(queueEl); if (q.length + typed.length + sending.length && stick) msgs.scrollTop = msgs.scrollHeight;
     }
     /** An option that means "let me say it in words" (Type something, No and tell Claude what to do differently, Other…): a text box opens in the card; Send picks the option, types the words and presses Enter. */
     function typeAnswer(card, o) {
@@ -724,7 +732,7 @@ export default async function code(view) {
         chipHost.style.cursor = 'pointer'; chipHost.onclick = showDetails; chipHost.replaceChildren(h('span', { class: 'ctx-meter', role: 'img', 'aria-label': `Context ${pct}% full` }, ring, h('span', {}, pct + '%')), h('span', { class: 'ctx-cost' }, '≈' + usd(u.cost))); lastUsage = u; drawStatus(); drawTodos(); metaEl.textContent = p.name + (u.meta?.branch ? ' · ' + u.meta.branch : ''); chipHost.title = `Context: ${kfmt(u.context)} of ${kfmt(win)} tokens (${pct}%)\n${kfmt(u.input + u.output)} in/out · ≈${usd(u.cost)}${u.meta?.branch ? '\nBranch ' + u.meta.branch : ''}\nClick for details`; } } catch { /* ignore */ } }
     
     await poll(); usageInfo(); setTimeout(() => { msgs.scrollTop = msgs.scrollHeight; }, 50);
-    tm.push(setInterval(poll, 800), setInterval(pollTerm, 400), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));
+    let beat = 0; tm.push(setInterval(() => { if (beat++ % 2 === 0 || scr?.state === 'working' || sending.length || lastQ.length) poll(); }, 400), setInterval(pollTerm, 400), setInterval(() => { if (!document.hidden) usageInfo(); }, 15000));
     if (running && !touch) setTimeout(() => ta.focus({ preventScroll: true }), 100);
   }
 }

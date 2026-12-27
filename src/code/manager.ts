@@ -169,7 +169,7 @@ export const queueStore = (ctx: Ctx, key: string): QueueStore => ({ save: (texts
 async function confirmedIdle(s: ScreenInfo | null, screen: () => Promise<ScreenInfo | null>): Promise<ScreenInfo | null> {
   if (!s || s.state !== 'idle') return s;
   for (let i = 0; i < 2; i++) {
-    await sleep(500);
+    await sleep(200);
     let n: ScreenInfo | null; try { n = await screen(); } catch { return { state: 'unknown' }; }
     if (!n || n.state !== 'idle' || screenSig(n) !== screenSig(s)) return n && n.state === 'idle' ? { state: 'working' } : n;
   }
@@ -184,16 +184,17 @@ function drain(key: string, q: { texts: string[]; draining: boolean }, screen: (
     try {
       let odd = 0, gone = 0;
       while (q.texts.length && Date.now() < give) {
-        await sleep(1200);
+        await sleep(300);
         let s: ScreenInfo | null; try { s = await confirmedIdle(await screen(), screen); } catch { continue; }          // a read that failed is not "the session ended": look again
-        if (!s) { if (++gone >= 10) { q.texts.length = 0; store?.save([]); break; } continue; }   // really gone only after ~12 seconds of it
+        if (!s) { if (++gone >= 30) { q.texts.length = 0; store?.save([]); break; } continue; }   // really gone only after ~9 seconds of it
         gone = 0;
         odd = s.state === 'unknown' ? odd + 1 : 0;                   // a screen we cannot read for a while (e.g. just after a compact) is not 'busy' forever
-        if (s.state === 'idle' || odd >= 5) {
+        if (s.state === 'idle' || odd >= 16) {
           odd = 0; const next = q.texts[0];
           try { await deliver(next); if (q.texts[0] === next) q.texts.shift(); store?.save(q.texts); }
           catch { /* it asked a question or hiccuped: keep it and try again when the prompt is free */ }
-          await sleep(2500);
+          // don't send the next one until Claude is seen to have started on this one (or it clearly never will, e.g. a command)
+          for (let i = 0; i < 16 && q.texts.length; i++) { await sleep(150); const now = await screen().catch(() => null); if (now && now.state !== 'idle') break; }
         }
       }
     } finally { q.draining = false; if (!q.texts.length) waiting.delete(key); }
@@ -246,8 +247,8 @@ export async function submitText(t: Tmux, target: string, text: string, capture:
   if (/@\S*$/.test(text)) { await t.literal(target, ' '); await sleep(150); }
   await t.keys(target, ['Enter']);
   const snippet = (text.trim().split('\n').pop() ?? '').trim().replace(/^!\s*/, '').slice(-30);
-  for (let i = 0; i < 3 && snippet; i++) {
-    await sleep(600);
+  for (const wait of snippet ? [200, 400, 600] : []) {
+    await sleep(wait);
     const raw = await capture().catch(() => ''); if (!raw || parseScreen(raw).state === 'working') return;
     if (!stillTyped(raw, snippet)) return;                                // gone from the prompt box: it was sent
     await t.keys(target, ['Enter']);                                      // still sitting there (an extra Enter on an empty box does nothing)

@@ -1324,6 +1324,7 @@ body.code-page .code-session-head h2.code-title { display: block; max-width: 100
 pre.lb-doc { white-space: pre-wrap; word-break: break-word; font: .8rem/1.5 var(--cc-mono, monospace); }
 .code-att.doc .att-cap { font-family: var(--font); }
 .scale-kind { min-width: min(280px, 100%); }
+.bubble.code-user.sending { opacity: .7; }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
