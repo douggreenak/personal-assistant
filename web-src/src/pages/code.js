@@ -591,10 +591,12 @@ export default async function code(view) {
     }
     // messages still waiting for Claude to finish: dotted outline (like a scheduled iMessage) at the end of the chat until they go in
     const queueEl = h('div', { class: 'code-queue' }); let queueSig = '';
-    function drawQueue(q) {
-      const sig = q.join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
-      clear(queueEl).append(...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))));
-      msgs.append(queueEl); if (q.length && stick) msgs.scrollTop = msgs.scrollHeight;
+    function drawQueue(q, typed = []) {
+      const sig = [q.length, ...q, ...typed].join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
+      clear(queueEl).append(...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))),
+        // typed straight into Claude Code (the terminal): it holds these itself, so they can't be deleted from here
+        ...typed.map((t) => h('div', { class: 'bubble me code-user queued', title: 'Claude reads this at its next step' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting'))));
+      msgs.append(queueEl); if (q.length + typed.length && stick) msgs.scrollTop = msgs.scrollHeight;
     }
     /** An option that means "let me say it in words" (Type something, No and tell Claude what to do differently, Other…): a text box opens in the card; Send picks the option, types the words and presses Enter. */
     function typeAnswer(card, o) {
@@ -660,7 +662,7 @@ export default async function code(view) {
         curFile = l.fileKey || curFile; loadingEl.remove(); started = true; after = l.next || after; if (first) { oldest = l.start || 0; topNote.hidden = oldest <= 0; setTimeout(fillUp, 100); }
         let list = l.msgs.filter((m) => { if (skipClearNote && m.t === 'note' && m.kind === 'compact' && /clear/i.test(m.text)) { seen.add(m.id); return false; } if (m.t === 'title' || m.t === 'mode') return true; const k = m.id; if (seen.has(k)) return false; seen.add(k); return true; }); if (first && list.length > 300) { hidden = list.length - 300; list = list.slice(-300); msgs.append(h('div', { class: 'code-note' }, `${hidden} earlier messages are not shown here (they are in the terminal's scrollback and the conversation file).`)); }
         if (l.msgs.length) skipClearNote = false; for (const m of list) addMsg(m); if (list.length) usageSoon(); if (list.length && stick) msgs.scrollTop = msgs.scrollHeight;
-        drawLive(l); drawQueue(l.queue || []); updateEmpty();
+        drawLive(l); drawQueue(l.queue || [], l.running ? l.typed || [] : []); updateEmpty();
         if (pendingCmd && l.screen?.state === 'idle' && Date.now() - pendingCmd.at > 900) { const c = pendingCmd; pendingCmd = null; try { const o = await api(`${base}/output?cmd=${encodeURIComponent(c.cmd)}`); if (o.text && !list.some((m) => m.t === 'note')) { msgs.append(h('pre', { class: 'code-pre code-cmdout' }, o.text)); if (stick) msgs.scrollTop = msgs.scrollHeight; } } catch { /* ignore */ } }
       } catch (e) { infoEl.textContent = e.message; }
     }

@@ -1,6 +1,9 @@
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalize } from '../src/code/transcript.ts';
+import { normalize, pendingTyped } from '../src/code/transcript.ts';
 
 const result = (toolUseResult: unknown, content = 'ok') => ({ type: 'user', uuid: 'u1', timestamp: 't', toolUseResult, message: { content: [{ type: 'tool_result', tool_use_id: 'tool1', content }] } });
 
@@ -29,4 +32,11 @@ test('messages sent while Claude works, and Esc interrupts, show up in the chat'
   assert.deepEqual(sent('prompt', { kind: 'task-notification' }), []);
   const stop = normalize({ type: 'user', uuid: 'i', message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
   assert.deepEqual(stop.map((m) => [m.t, (m as { text: string }).text]), [['note', 'Interrupted']]);
+});
+
+test('messages typed in the terminal that Claude has not read yet are listed as waiting', () => {
+  const f = join(mkdtempSync(join(tmpdir(), 'q-')), 's.jsonl');
+  const op = (operation: string, content?: string) => JSON.stringify({ type: 'queue-operation', operation, content });
+  writeFileSync(f, [op('enqueue', 'first'), op('enqueue', '<task-notification>x'), op('enqueue', 'second'), op('enqueue', 'third'), op('dequeue'), op('remove', 'third')].join('\n') + '\n');
+  assert.deepEqual(pendingTyped(f), ['second']);
 });

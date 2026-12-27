@@ -142,6 +142,24 @@ function userText(id: string, ts: string, text: string): Msg[] {
   return shown ? [{ t: 'user', id, ts, text: shown }] : [];
 }
 
+/** Messages typed into Claude Code that it has not picked up yet (it takes them at its next step, which can be minutes away).
+ *  Replays the queue records at the end of the transcript: enqueue adds, dequeue takes the oldest, remove takes that one, popAll empties. */
+export function pendingTyped(file: string, window = 1_000_000): string[] {
+  const size = statSync(file).size; const len = Math.min(size, window); const buf = Buffer.alloc(len); const fd = openSync(file, 'r');
+  try { readSync(fd, buf, 0, len, size - len); } finally { closeSync(fd); }
+  let q: string[] = [];
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.startsWith('{"type":"queue-operation"')) continue;
+    let e: { operation?: string; content?: unknown }; try { e = JSON.parse(line); } catch { continue; }
+    if (e.operation === 'enqueue') q.push(typeof e.content === 'string' ? e.content : '');
+    else if (e.operation === 'popAll') q = [];
+    else if (e.operation === 'dequeue') q.shift();
+    else if (e.operation === 'remove') { const at = q.indexOf(String(e.content)); q.splice(at < 0 ? 0 : at, 1); }
+  }
+  // Claude Code's own notices (<task-notification>…) and slash commands wait in the same line: they are not messages
+  return q.map((t) => t.replace(/<\/?pasted_content\b[^>]*>/gi, '').trim()).filter((t) => t && !t.startsWith('<') && !t.startsWith('/'));
+}
+
 /** Reads complete lines from byte `offset`; returns the messages and the offset to continue from. */
 export function readDelta(file: string, offset: number, maxBytes = 4_000_000): { msgs: Msg[]; next: number; size: number } {
   const size = statSync(file).size; if (offset > size) offset = 0;   // file was replaced

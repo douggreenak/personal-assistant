@@ -8,7 +8,7 @@ import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from 
 import { parseScreen, stillTyped, screenSig, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
 import { pastConversations, type Past } from './workspace.ts';
 import { estimateElsewhere, type PlanSample } from './elsewhere.ts';
-import { currentSessionId, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, metaOf, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
+import { currentSessionId, pendingTyped, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, metaOf, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
 export const PERMISSION_MODES = ['manual', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'] as const;
 export class CodeError extends Error { status = 400; constructor(m: string, status = 400) { super(m); this.status = status; } }
@@ -318,7 +318,7 @@ export async function screenText(ctx: Ctx, id: string, scrollback = 0): Promise<
   return { running: true, text: await t.capture(name, Math.min(2000, Math.max(0, scrollback))) };
 }
 
-export interface Live { dialogText?: string; running: boolean; screen: ScreenInfo | null; msgs: Msg[]; next: number; start?: number; title: string; transcript: boolean; lastActivity: string | null; queue?: string[]; fileKey?: string }
+export interface Live { dialogText?: string; running: boolean; screen: ScreenInfo | null; msgs: Msg[]; next: number; start?: number; title: string; transcript: boolean; lastActivity: string | null; queue?: string[]; typed?: string[]; fileKey?: string }
 export async function live(ctx: Ctx, id: string, after: number, tail = 0): Promise<Live> {
   const t = await needTmux(ctx); const s = getSession(ctx, id); const p = getProject(ctx, s.projectId);
   const name = tmuxName(id); const running = await t.has(name);
@@ -331,7 +331,7 @@ export async function live(ctx: Ctx, id: string, after: number, tail = 0): Promi
   if (file) { const d = tail ? readBack(file, tail) : readDelta(file, after); msgs = d.msgs; next = d.next; if ('start' in d) start = d.start; last = new Date(statSync(file).mtimeMs).toISOString(); }
   const title = [...msgs].reverse().find((m) => m.t === 'title') as { title: string } | undefined;
   if (title && title.title !== s.aiTitle) ctx.db.prepare('UPDATE code_sessions SET ai_title = ? WHERE id = ?').run(title.title, id);
-  return { dialogText: screen && (screen.state === 'dialog' || screen.state === 'unknown') ? raw.replace(/\n{3,}/g, '\n\n').trimEnd().slice(-3000) : undefined, running, screen, msgs, next, start, title: title?.title ?? s.aiTitle, transcript: !!file, lastActivity: last, queue: queuedTexts('s:' + id), fileKey: file ? file.split('/').pop() : undefined };
+  return { dialogText: screen && (screen.state === 'dialog' || screen.state === 'unknown') ? raw.replace(/\n{3,}/g, '\n\n').trimEnd().slice(-3000) : undefined, running, screen, msgs, next, start, title: title?.title ?? s.aiTitle, transcript: !!file, lastActivity: last, queue: queuedTexts('s:' + id), typed: file ? pendingTyped(file) : [], fileKey: file ? file.split('/').pop() : undefined };
 }
 
 export async function sessionSummaries(ctx: Ctx): Promise<{ id: string; running: boolean; state: string }[]> {

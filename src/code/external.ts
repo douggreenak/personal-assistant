@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import type { Ctx } from '../ctx.ts';
 import { makeTmux } from './tmux.ts';
 import { parseScreen, promptSuggestion, type ScreenInfo } from './screen.ts';
-import { encodeCwd, readBack, readDelta, scanUsage, estimateCost, metaOf, newUsageState, type Msg } from './transcript.ts';
+import { encodeCwd, pendingTyped, readBack, readDelta, scanUsage, estimateCost, metaOf, newUsageState, type Msg } from './transcript.ts';
 import { removeQueued, queuedTexts, queueStore, restoreSavedQueues, sendOrQueue, submitText, CodeError, listCommandsAt, commandOutputOf, writeUpload } from './manager.ts';
 
 /** Claude Code sessions that were started outside this app: any tmux server on the host whose socket the container can see
@@ -85,12 +85,12 @@ export function pickTranscript(ctx: Ctx, key: string, cwd: string, screen?: stri
 }
 
 export async function info(ctx: Ctx, key: string) { const x = await target(ctx, key); return { title: x.session, name: basename(x.cwd) || x.cwd, path: x.cwd }; }
-export async function live(ctx: Ctx, key: string, after: number, tail = 0): Promise<{ start?: number; running: boolean; screen: ScreenInfo | null; dialogText?: string; msgs: Msg[]; next: number; title: string; transcript: boolean; queue?: string[]; fileKey?: string; lastActivity: string | null }> {
+export async function live(ctx: Ctx, key: string, after: number, tail = 0): Promise<{ start?: number; running: boolean; screen: ScreenInfo | null; dialogText?: string; msgs: Msg[]; next: number; title: string; transcript: boolean; queue?: string[]; typed?: string[]; fileKey?: string; lastActivity: string | null }> {
   let x; try { x = await target(ctx, key); } catch { return { running: false, screen: null, msgs: [], next: 0, title: '', transcript: false, lastActivity: null }; }
   const raw = await x.t.capture(x.pane).catch(() => ''); const screen = parseScreen(raw); if (screen.state === 'idle') { const sn = await x.t.snapshot(x.pane).catch(() => null); const sg = sn && sn.cursorVisible ? promptSuggestion(sn.text, sn.cursorX, sn.cursorY) : undefined; if (sg) screen.suggestion = sg; } const file = pickTranscript(ctx, key, x.cwd, raw);
   let msgs: Msg[] = [], next = 0, last: string | null = null; let start = 0; if (file) { const d = tail ? readBack(file, tail) : readDelta(file, after); msgs = d.msgs; next = d.next; if ('start' in d) start = d.start; last = new Date(statSync(file).mtimeMs).toISOString(); }
   const title = [...msgs].reverse().find((m) => m.t === 'title') as { title: string } | undefined;
-  return { running: true, screen, dialogText: screen.state === 'dialog' || screen.state === 'unknown' ? raw.replace(/\n{3,}/g, '\n\n').trimEnd().slice(-3000) : undefined, msgs, next, start, title: title?.title ?? x.session, transcript: !!file, lastActivity: last, queue: queuedTexts('x:' + key), fileKey: file ? file.split('/').pop() : undefined };
+  return { running: true, screen, dialogText: screen.state === 'dialog' || screen.state === 'unknown' ? raw.replace(/\n{3,}/g, '\n\n').trimEnd().slice(-3000) : undefined, msgs, next, start, title: title?.title ?? x.session, transcript: !!file, lastActivity: last, queue: queuedTexts('x:' + key), typed: file ? pendingTyped(file) : [], fileKey: file ? file.split('/').pop() : undefined };
 }
 export async function send(ctx: Ctx, key: string, textIn: string): Promise<void> {
   const x = await target(ctx, key); const text = String(textIn ?? '').replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
