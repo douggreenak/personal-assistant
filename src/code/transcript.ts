@@ -93,6 +93,9 @@ export function normalize(e: Record<string, any>): Msg[] {   // eslint-disable-l
   if (e.type === 'ai-title' && e.aiTitle) return [{ t: 'title', id: 'title', title: String(e.aiTitle) }];
   if (e.type === 'permission-mode' && e.permissionMode) return [{ t: 'mode', id: 'mode', mode: String(e.permissionMode) }];
   if (e.isSidechain || e.isMeta || e.isCompactSummary) return [];     // (the summary Claude writes when compacting is not something you said)
+  // A message you send WHILE Claude is working is not a "user" line: it is stored as an attachment on the running turn
+  const a = e.type === 'attachment' ? e.attachment : null;
+  if (a) return a.type === 'queued_command' && a.commandMode === 'prompt' && !a.isMeta && (!a.origin || a.origin.kind === 'human') ? userText(id, ts, toText(a.prompt)) : [];
   if (e.type === 'system') return e.subtype === 'turn_duration' && Number(e.durationMs) >= 1000 ? [{ t: 'note', id, ts, text: `Worked for ${Math.round(Number(e.durationMs) / 1000)}s` }] : e.subtype === 'local_command' ? userText(id, ts, String(e.content ?? '')) : e.subtype === 'away_summary' && e.content ? [{ t: 'note', id, ts, text: String(e.content).slice(0, 1500), kind: 'recap' }] : e.subtype === 'compact_boundary' ? [{ t: 'note', id, ts, text: 'Conversation compacted', kind: 'compact' }] : [];
   const c = e.message?.content;
   if (e.type === 'user') {
@@ -133,6 +136,7 @@ function userText(id: string, ts: string, text: string): Msg[] {
   const sh = /^<bash-input>([\s\S]*?)<\/bash-input>/.exec(t); if (sh) return [{ t: 'user', id, ts, text: '! ' + sh[1].trim(), command: '!' }];
   if (/^<bash-(stdout|stderr)>/.test(t)) { const part = (n: string) => new RegExp(`<bash-${n}>([\\s\\S]*?)</bash-${n}>`).exec(t)?.[1] ?? ''; return [{ t: 'note', id, ts, text: clean([part('stdout'), part('stderr')].filter((x) => x.trim()).join('\n')).slice(0, 6000) || '(no output)', kind: 'output' }]; }
   if (/^<(system-reminder|local-command-caveat|task-notification)/.test(t)) return [];
+  if (/^\[Request interrupted by user[^\]]*\]$/.test(t)) return [{ t: 'note', id, ts, text: 'Interrupted' }];   // Esc, in the terminal or here
   // Claude Code wraps bracketed pastes (every multi-line message we send) in <pasted_content id="…"> tags: show only what the person typed.
   const shown = t.replace(/<\\?\/?pasted_content\b[^>]*>/gi, '').trim();
   return shown ? [{ t: 'user', id, ts, text: shown }] : [];

@@ -21,3 +21,12 @@ test('a line with several results does not borrow one structured result for all'
   const e = { type: 'user', uuid: 'u', timestamp: 't', toolUseResult: { interrupted: true }, message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'x' }, { type: 'tool_result', tool_use_id: 'b', content: 'y' }] } };
   assert.ok(normalize(e).every((m) => m.t === 'result' && !m.interrupted));
 });
+
+test('messages sent while Claude works, and Esc interrupts, show up in the chat', () => {
+  const sent = (commandMode: string, origin?: object) => normalize({ type: 'attachment', uuid: 'q', attachment: { type: 'queued_command', prompt: 'also do the docs', commandMode, origin } });
+  assert.deepEqual(sent('prompt', { kind: 'human' }).map((m) => [m.t, (m as { text: string }).text]), [['user', 'also do the docs']]);
+  assert.deepEqual(sent('task-notification'), []);
+  assert.deepEqual(sent('prompt', { kind: 'task-notification' }), []);
+  const stop = normalize({ type: 'user', uuid: 'i', message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+  assert.deepEqual(stop.map((m) => [m.t, (m as { text: string }).text]), [['note', 'Interrupted']]);
+});
