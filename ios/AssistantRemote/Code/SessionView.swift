@@ -47,7 +47,10 @@ struct SessionView: View {
             Button("Delete", role: .destructive) { Task { await delete() } }
         } message: { Text("It stops the session and removes it from the list. The conversation file stays on the server.") }
         .onChange(of: photos) { _, items in Task { await attach(items) } }
+        .syncedDraft(draftKey, text: $text, files: $attached)
     }
+
+    private var draftKey: String { switch model.kind { case .managed(let id): "code:\(id)"; case .external(let k): "ext:\(k)" } }
 
     // MARK: bottom area: permission prompt, dialog, queue, suggestion, composer
     @ViewBuilder var bottomStack: some View {
@@ -101,7 +104,9 @@ struct SessionView: View {
         var out = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !attached.isEmpty { out += (out.isEmpty ? "" : " ") + attached.map { "@" + $0 }.joined(separator: " ") }
         guard !out.isEmpty else { return }
-        if await model.send(out) { text = ""; attached = [] }
+        let sent = (text, attached)
+        // Only empty what was sent: something typed meanwhile (here or on another device) is the next message.
+        if await model.send(out) { if text == sent.0 { text = "" }; attached.removeAll { sent.1.contains($0) } }
     }
 
     func attach(_ items: [PhotosPickerItem]) async {

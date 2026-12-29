@@ -85,5 +85,9 @@ Every connection setup dialog (System → click a connection that isn't set up) 
 ## Code tab demo (for design work)
 `node web-src/e2e/demo.mjs [port] [host]` starts a throw-away server with a stand-in Claude and a seeded conversation (thinking, tool calls, a real diff, a picture, a table, code) and prints the URL and password. `node web-src/e2e/code.mjs` is the browser test of this tab (it starts its own demo). `SHOTS=<dir> DEMO_INFO=<demo-info.json> node web-src/e2e/demoshots.mjs` screenshots every part of the Code tab from it (`SIZES=d|m`, `MODE=dark`). The Code tab's Claude-style theme is the last block of `web-src/src/styles.css`, scoped to `body.code-page`.
 
+## Unsent messages follow you
+
+What you have typed but not sent is kept on the server (`GET`/`POST /drafts`), so you can start a message on one device and finish it on another, in the web app and the iOS app. This covers each Code session's message box, with its attached files, and the Home page box (words only). If two devices are typing at the same moment, the last one to save wins; on the web the other version is in the box's earlier prompts (Up arrow).
+
 ## File previews in the Code tab
 Files Claude reads, writes or names get a thumbnail you can open: pictures, PDFs, video, audio, documents and text (source files only when Claude writes them). Served files must be inside the projects folder, or in a Claude scratch folder (`/tmp/claude-*/…/scratchpad/`, seen through the read-only `/tmp:/host-tmp` mount). Hidden folders and files that look like secrets are never previewed (rules in `src/code/media.ts`). Scratch files disappear when the host clears `/tmp`, and their previews with them.

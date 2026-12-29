@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { h, icon, clear, ago, fmtDate, empty, state, guarded, toast, pictureAttach, redraw } from '../ui.js';
 import { md } from '../markdown.js';
 import { itemRow } from './items.js';
+import { syncDraft } from '../drafts.js';
 
 const greeting = () => { const hr = +new Intl.DateTimeFormat('en-US', { timeZone: state.tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date()); return hr < 5 ? 'Still up?' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; };
 
@@ -12,11 +13,13 @@ export default async function home(view, { nav, refreshStatus }) {
   const refresh = () => { refreshStatus(); return load().catch(() => {}); };
   const composer = (() => {
     const f = h('md-outlined-text-field', { label: 'What should I remember or track?', type: 'textarea', rows: 3, 'data-primary': '', 'supporting-text': 'Ctrl+Enter to send · Markdown, pasted or attached pictures welcome' }); f.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); b.click(); } });
+    // The words follow you between devices (see drafts.js); pictures stay on the device they were added on.
+    const draft = syncDraft({ key: 'home', alive: () => f.isConnected, read: () => ({ text: f.value || '', files: [] }), apply: (d) => { if (f.value !== d.text) f.value = d.text; } }); f.addEventListener('input', () => draft.changed());
     const pics = pictureAttach(f, (m) => toast(m, { error: true })); const out = h('div', { class: 'reply', hidden: true });
     const b = h('md-filled-button', { onclick: async () => {
       const images = pics.images(), text = f.value; if (!text.trim() && !images.length) return; b.disabled = true;
       const r = await guarded(() => api('/chat', { method: 'POST', body: { text, images: images.map(({ name, data }) => ({ name, data })) } })); b.disabled = false;
-      if (r) { if (f.value === text) f.value = ''; pics.clear(); out.replaceChildren(md(r.reply)); out.hidden = false; refresh(); } } }, icon('send'), 'Send');
+      if (r) { if (f.value === text) { f.value = ''; draft.changed(); } pics.clear(); out.replaceChildren(md(r.reply)); out.hidden = false; refresh(); } } }, icon('send'), 'Send');
     return h('div', { class: 'form' }, f, pics.strip, h('div', { class: 'row-acts' }, b, pics.button, h('span', { class: 'grow' })), out, pics.input);
   })();
   // A tile opens Items already showing what the tile counted.

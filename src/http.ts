@@ -14,6 +14,7 @@ import { codeRoutes } from './code/routes.ts';
 import { createBackup, restoreBackup, listBackups, backupPath, saveBackupFile, lastBackup } from './backup.ts';
 import { ingestMacRows, type MacRow } from './mac.ts';
 import { ingestRemoteUsage } from './code/remoteusage.ts';
+import { readDraft, saveDraft } from './drafts.ts';
 import { ack, parseSnooze, snooze } from './nag.ts';
 import { storeMessage } from './pipeline.ts';
 import { ask } from './qa.ts';
@@ -180,6 +181,8 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
       return;
     }
     if (path === '/status' && method === 'GET') return send(res, 200, status(ctx));
+    if (path === '/drafts' && method === 'GET') return send(res, 200, readDraft(ctx, url.searchParams.get('key') ?? ''));
+    if (path === '/drafts' && method === 'POST') { const b = await readJson(req); return send(res, 200, saveDraft(ctx, String(b.key ?? ''), b.text, b.files)); }
     if (path === '/status/claude' && method === 'GET') return send(res, 200, usageSummary(ctx, 24));
     if (path === '/status/claude/history' && method === 'GET') return send(res, 200, usageHistory(ctx, Number(url.searchParams.get('days') ?? 90) || 90));   // all-time totals + per-month and per-day (nothing is ever pruned)
     if (path === '/status/integrations' && method === 'GET') return send(res, 200, { integrations: await integrations(ctx) });

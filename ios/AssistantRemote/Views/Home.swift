@@ -159,6 +159,7 @@ private struct TellAssistant: View {
                     .buttonStyle(.glassProminent).disabled(empty || busy)
             }
         }
+        .syncedDraft("home", text: $text)
         .onChange(of: picks) { _, p in guard !p.isEmpty else { return }; Task { pictures += await PickedPicture.load(p); picks = [] } }
         if let reply {
             VStack(alignment: .leading, spacing: 8) {
@@ -170,7 +171,8 @@ private struct TellAssistant: View {
     private func send() async {
         guard let api = app.api, !empty else { return }
         busy = true; defer { busy = false }; focused = false
+        let sent = text
         let body: [String: Any] = ["text": text, "images": pictures.map(\.payload)]
-        if let r: ResultReply = await app.act(nil, { try await api.post("/chat", body, as: ResultReply.self) }) { reply = r.reply ?? "Done."; text = ""; pictures = []; await sent() }
+        if let r: ResultReply = await app.act(nil, { try await api.post("/chat", body, as: ResultReply.self) }) { reply = r.reply ?? "Done."; if text == sent { text = "" }; pictures = []; await sent() }
     }
 }

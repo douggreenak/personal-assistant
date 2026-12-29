@@ -59,6 +59,15 @@ try {
     const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await c.addInitScript(init, info.token); const p = await c.newPage(); await p.goto(`${info.base}/#/code/s/${info.session}`); await p.locator('.cc-status .code-pill').waitFor(); await p.locator('.code-composer textarea').tap(); await p.locator('.cc-status .code-pill').tap(); await p.locator('.code-cmds [role=option]').first().waitFor({ timeout: 3000 });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out sideways'); await c.close();
   });
+  await step('the unsent message follows you to another device, and back, and is gone everywhere once sent', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await c.addInitScript(init, info.token); const p = await c.newPage(); const other = p.locator('.code-composer textarea');
+    const shows = (pg, v) => pg.waitForFunction((t) => document.querySelector('.code-composer textarea')?.value === t, v, { timeout: 6000 });
+    await ta.fill('started on the desk'); await p.goto(`${info.base}/#/code/s/${info.session}`); await shows(p, 'started on the desk');
+    await other.click(); await p.keyboard.press('End'); await p.keyboard.type(', finished on the phone'); await shows(page, 'started on the desk, finished on the phone');
+    await p.locator('input[type=file][aria-label="Choose files"]').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }); await page.locator('.code-file', { hasText: 'plan.txt' }).waitFor({ timeout: 6000 });
+    await page.getByRole('button', { name: 'Remove plan.txt' }).click(); await p.locator('.code-file').waitFor({ state: 'detached', timeout: 6000 });
+    await p.getByRole('button', { name: 'Send' }).click(); await shows(page, ''); await c.close();
+  });
   await step('a stopped session starts again with its conversation', async () => { const call = (a) => page.evaluate(async ([u, t]) => (await fetch(u, { method: 'POST', headers: { authorization: 'Bearer ' + t } })).status, [`${info.base}/code/sessions/${info.session}/${a}`, info.token]); assert.equal(await call('stop'), 200); await page.locator('.code-stopped').waitFor(); await page.locator('.code-session-head md-filled-button', { hasText: 'Start session' }).click(); await page.locator('.code-stopped').waitFor({ state: 'hidden', timeout: 15000 }); await msgs.locator('.code-bot', { hasText: 'Created perm.txt' }).waitFor(); });
   await step('an earlier conversation can be resumed from the project page', async () => { await page.goto(`${info.base}/#/code/p/${info.project}`); await page.locator('md-outlined-button', { hasText: 'Resume' }).click(); await page.locator(`[data-past="${past}"]`).click(); await page.waitForURL(new RegExp(past)); await msgs.locator('.bubble.me', { hasText: 'an older talk about taxes' }).waitFor(); });
 } finally { await browser.close(); }

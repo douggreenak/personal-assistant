@@ -1,4 +1,5 @@
 import { api, getToken } from '../api.js';
+import { syncDraft } from '../drafts.js';
 import { page, h, icon, clear, spinner, wheel, empty, chip, dialog, confirmDialog, toast, guarded, ago, fmtDate, pictureAttach, noEmoji, menu as uiMenu } from '../ui.js';
 /** Attaches a ⋯ menu of [label, action] pairs to its button (the menu element has to be in the page to show). */
 const menu = (btn, pairs) => { const m = uiMenu(btn, pairs.map(([label, onclick]) => ({ label, onclick }))); btn.after(m); return m; };
@@ -343,7 +344,8 @@ export default async function code(view) {
     // Claude Code's grey "prompt suggestion", read from its terminal: shown as the placeholder, Tab fills it in.
     const PLACEHOLDER = ta.placeholder; let suggestion = ''; const setSuggestion = (t) => { t = t || ''; if (t === suggestion) return; suggestion = t; ta.placeholder = t ? t + '   (Tab)' : PLACEHOLDER; };
     const KEY_D = 'code-draft:' + (ext ? 'x:' : '') + sid; try { ta.value = lsGet(KEY_D) || ''; } catch { /* none */ }
-    ta.addEventListener('input', () => { if (ta.value) lsSet(KEY_D, ta.value); else try { localStorage.removeItem(KEY_D); } catch { /* ignore */ } });
+    const keepText = () => { if (ta.value) lsSet(KEY_D, ta.value); else try { localStorage.removeItem(KEY_D); } catch { /* ignore */ } };
+    ta.addEventListener('input', () => { keepText(); draft.changed(); });
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 200) + 'px'; }; ta.addEventListener('input', grow); if (ta.value) requestAnimationFrame(grow); { let w = 0; new ResizeObserver(() => { if (ta.clientWidth !== w) { w = ta.clientWidth; grow(); } }).observe(ta); }   // (measuring an empty box before it is on screen made the first line jump)
     // Attachments: any file, uploaded as soon as it is picked/pasted/dropped; the message then carries @path for each.
     let files = []; const strip = h('div', { class: 'pics code-files', hidden: true }); const fin = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': 'Choose files' });
@@ -352,9 +354,9 @@ export default async function code(view) {
       clear(strip).append(...files.map((f, n) => { const busy = !f.path && !f.error; const sz = f.size >= 1e6 ? (f.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1e3)) + ' KB';
         return h('div', { class: 'code-file' + (f.error ? ' bad' : busy ? ' busy' : ''), 'aria-busy': String(busy) },
           busy ? h('span', { class: 'code-file-wheel', role: 'status', 'aria-label': 'Uploading ' + f.name }, wheel('sm')) : icon(f.error ? 'error' : f.type.startsWith('image/') ? 'image' : 'description'),
-          h('span', { class: 'fname' }, f.name), h('span', { class: 'muted s' }, f.error ? 'failed' : busy ? 'uploading… ' + sz : sz),
-          h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { files.splice(n, 1); drawFiles(); } }, icon('close'))); })); };
-    const addFiles = (list) => { for (const file of list) { if (files.length >= 10) { toast('At most 10 files per message.', { error: true }); break; } const f = { name: file.name || 'file', type: file.type || '', size: file.size, path: '', error: false }; files.push(f); api(`${base}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', raw: file }).then((r) => { f.path = r.path; }).catch((e) => { f.error = true; toast(e.message, { error: true }); }).finally(drawFiles); } drawFiles(); };
+          h('span', { class: 'fname' }, f.name), h('span', { class: 'muted s' }, f.error ? 'failed' : busy ? 'uploading… ' + sz : f.size ? sz : ''),
+          h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { files.splice(n, 1); drawFiles(); draft.changed(); } }, icon('close'))); })); };
+    const addFiles = (list) => { for (const file of list) { if (files.length >= 10) { toast('At most 10 files per message.', { error: true }); break; } const f = { name: file.name || 'file', type: file.type || '', size: file.size, path: '', error: false }; files.push(f); api(`${base}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', raw: file }).then((r) => { f.path = r.path; draft.changed(); }).catch((e) => { f.error = true; toast(e.message, { error: true }); }).finally(drawFiles); } drawFiles(); };
     fin.addEventListener('change', () => { addFiles([...fin.files]); fin.value = ''; });
     ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files ?? [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
     const attachBtn = h('md-icon-button', { 'aria-label': 'Attach files', title: 'Attach files (or paste / drop them)', onclick: () => fin.click() }, icon('add'));
@@ -373,7 +375,7 @@ export default async function code(view) {
       clear(cmdBox).append(title ? h('div', { class: 'cc-ptitle' }, title) : '', ...items.map((it, n) => h('button', { type: 'button', role: 'option', id: 'pk' + n, tabindex: -1, 'data-cmd': it.name, onmousedown: (e) => e.preventDefault(), onmousemove: () => { if (pick && pick.i !== n) { pick.i = n; markPick(false); } }, onclick: () => it.take(false) }, h('b', {}, it.name), it.desc ? h('span', { class: 'muted' }, it.desc) : '', it.on ? icon('check') : ''))); markPick();
     }
     function markPick(scroll = true) { [...cmdBox.querySelectorAll('[role=option]')].forEach((b, n) => { b.setAttribute('aria-selected', String(n === pick.i)); if (n === pick.i) { ta.setAttribute('aria-activedescendant', b.id); if (scroll) b.scrollIntoView({ block: 'nearest' }); } }); }
-    const setText = (v, at = v.length) => { ta.value = v; if (v) lsSet(KEY_D, v); else try { localStorage.removeItem(KEY_D); } catch { /* ignore */ } grow(); ta.setSelectionRange(at, at); drawShell(); };
+    const setText = (v, at = v.length) => { ta.value = v; keepText(); grow(); ta.setSelectionRange(at, at); drawShell(); draft.changed(); };
     const slashItems = () => { const v = ta.value.toLowerCase(); if (!v.startsWith('/') || /\s/.test(v)) return []; const q = v.slice(1); const pre = cmds.filter((c) => c.name.toLowerCase().startsWith(v)); const rest = q ? cmds.filter((c) => !pre.includes(c) && c.name.toLowerCase().includes(q)) : [];
       return [...pre, ...rest].map((c) => ({ name: c.name, desc: c.description, take: (enter) => { closePick(); if (enter) { setText(c.name); send(); } else { setText(c.name + ' '); ta.focus(); } } })); };
     let fileSeq = 0;
@@ -396,7 +398,7 @@ export default async function code(view) {
     const modeChip = h('button', { type: 'button', class: 'code-pill', title: 'Permission mode (Shift+Tab to cycle)', onclick: () => pickMode() }), modelChip = h('button', { type: 'button', class: 'cc-st', title: 'Model', onclick: () => pickModel() }), effortChip = h('button', { type: 'button', class: 'cc-st', title: 'Effort', onclick: () => pickEffort() }), ctxEl = h('span', { class: 'cc-st cc-ctx', hidden: true });
     const hintEl = h('button', { type: 'button', class: 'code-hint', onclick: () => { helpEl.hidden = !helpEl.hidden; } }, '? for shortcuts');
     const helpEl = h('div', { class: 'cc-help', hidden: true }, ...[['/', 'commands'], ['@', 'file paths'], ['!', 'shell mode'], ['Shift+Tab', 'cycle modes'], ['Esc', 'stop Claude'], ['Esc Esc', 'clear input, or rewind'], ['↑ ↓', 'earlier prompts'], ['Ctrl+R', 'search earlier prompts'], ['Ctrl+O', 'show or hide tool activity'], ['Ctrl+T', 'show or hide to-dos'], ['Shift+Enter', 'new line'], ['Tab', 'take the suggestion']].map(([k, d]) => h('div', {}, h('kbd', {}, k), ' ' + d)));
-    const composer = h('div', { class: 'composer code-composer' }, strip, h('span', { class: 'cc-prompt-sign', 'aria-hidden': 'true' }), ta, h('div', { class: 'code-tools' }, pics.button, stopBtn, sendBtn));
+    const composer = h('div', { class: 'composer code-composer' }, strip, h('span', { class: 'cc-prompt-sign', 'aria-hidden': 'true' }), ta, h('div', { class: 'code-tools', onmousedown: (e) => e.preventDefault() }, pics.button, stopBtn, sendBtn));
     const statusBar = h('div', { class: 'cc-status', onmousedown: (e) => e.preventDefault() }, modeChip, hintEl, h('span', { class: 'grow' }), ext ? '' : modelChip, effortChip, ctxEl);
     const slash = async (cmd) => { if (await guarded(() => api(`${base}/send`, { method: 'POST', body: { text: cmd } }))) { poll(); setTimeout(poll, 700); } };
     const curMode = () => MODE_FROM_SCREEN(scr?.mode) || (ext ? '' : s.permissionMode) || '';
@@ -424,15 +426,24 @@ export default async function code(view) {
       if (files.some((f) => !f.path && !f.error)) { toast('Still uploading — one moment.', { error: true }); return; }
       const ok = files.filter((f) => f.path); if (!text && !ok.length) { files = []; drawFiles(); return; } sendBtn.disabled = true; const typed = text, sentFiles = files;
       // The box empties at once: what you type while this one is on its way is the next message. If sending fails, the text comes back.
-      closePick(); setText(''); files = []; drawFiles(); histAt = -1; armed = 0; drawShell(); stick = true;
+      closePick(); setText(''); files = []; drawFiles(); draft.changed(); histAt = -1; armed = 0; drawShell(); stick = true;
       try {
         let full = text; for (const f of ok) full = `${full}${full ? '\n' : ''}@${f.path}`;
         if (!/^[\/!]/.test(full)) addSending(full);
         const res = await api(`${base}/send`, { method: 'POST', body: { text: full } }); if (res?.queued) poll(); if (/^\/clear\s*$/.test(full.trim())) { skipClearNote = true; addMsg({ t: 'note', id: 'clear-' + Date.now(), ts: '', text: 'Conversation cleared', kind: 'compact' }); }   // show the separator now, not only once the next message creates the new conversation file
         pendingCmd = full.startsWith('/') ? { cmd: full.split('\n')[0].trim(), at: Date.now() } : null; remember(typed); poll(); setTimeout(poll, 150); setTimeout(poll, 400); setTimeout(poll, 800);
-      } catch (e) { sent(text); sending = sending.filter((x) => !x.key.startsWith(flat(text))); drawQueue(lastQ, lastTyped); toast(e.message, { error: true }); setText([typed, ta.value].filter(Boolean).join('\n')); files = [...sentFiles, ...files]; drawFiles(); } finally { sendBtn.disabled = false; ta.focus({ preventScroll: true }); }
+      } catch (e) { sent(text); sending = sending.filter((x) => !x.key.startsWith(flat(text))); drawQueue(lastQ, lastTyped); toast(e.message, { error: true }); setText([typed, ta.value].filter(Boolean).join('\n')); files = [...sentFiles, ...files]; drawFiles(); draft.changed(); } finally { sendBtn.disabled = false; ta.focus({ preventScroll: true }); }
     }
     async function fetchUpload(im) { const bytes = Uint8Array.from(atob(im.data), (c) => c.charCodeAt(0)); return api(`/code/sessions/${sid}/upload?name=${encodeURIComponent(im.name)}`, { method: 'POST', raw: bytes }); }
+    // The same unsent message on every device: see drafts.js.
+    const draft = syncDraft({ key: (ext ? 'ext:' : 'code:') + sid, alive: () => ta.isConnected,
+      read: () => ({ text: ta.value, files: files.filter((f) => f.path).map(({ path, name, type, size }) => ({ path, name, type, size })) }),
+      apply: (d) => {
+        const atEnd = ta.selectionStart >= ta.value.length, at = ta.selectionStart;
+        if (ta.value !== d.text) { ta.value = d.text; keepText(); grow(); const to = atEnd ? d.text.length : Math.min(at, d.text.length); ta.setSelectionRange(to, to); drawShell(); closePick(); histAt = -1; }
+        files = [...d.files.map((f) => ({ ...f, name: f.name || f.path.split('/').pop(), error: false })), ...files.filter((f) => !f.path)]; drawFiles();
+      },
+      stash: (t) => remember(t.trim()) });
     ta.addEventListener('keydown', (e) => {
       if (e.isComposing) return; const eat = () => { e.preventDefault(); e.stopPropagation(); }; const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
       if (pick && plain) {
