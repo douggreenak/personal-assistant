@@ -53,10 +53,11 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
       if (m[2] === 'start') await C.startSession(ctx, m[1], b.prompt ? String(b.prompt) : undefined); else if (m[2] === 'stop') await C.stopSession(ctx, m[1]); else await C.restartSession(ctx, m[1]);
       return ok({ ok: true });
     }
-    if ((m = /^\/code\/sessions\/([\w-]+)\/live$/.exec(path)) && method === 'GET') return ok(await C.live(ctx, m[1], Math.max(0, Number(query.get('after') ?? 0) || 0), Math.min(100, Number(query.get('tail') ?? 0) || 0)));
+    if ((m = /^\/code\/sessions\/([\w-]+)\/live$/.exec(path)) && method === 'GET') return ok(await C.live(ctx, m[1], Math.max(0, Number(query.get('after') ?? 0) || 0), Math.min(100, Number(query.get('tail') ?? 0) || 0), query.get('fit') === '1'));
     if ((m = /^\/code\/sessions\/([\w-]+)\/history$/.exec(path)) && method === 'GET') return ok(C.history(ctx, m[1], Number(query.get('before') ?? 0) || 0, Number(query.get('limit') ?? 30) || 30));
     if ((m = /^\/code\/sessions\/([\w-]+)\/send$/.exec(path)) && method === 'POST') { const queued = await C.sendOrQueueMessage(ctx, m[1], String((await h.json()).text ?? '')); return ok({ ok: true, queued }); }
     if ((m = /^\/code\/sessions\/([\w-]+)\/unqueue$/.exec(path)) && method === 'POST') { const b = await h.json(); return ok({ ok: true, removed: C.removeQueuedMessage(ctx, m[1], Number(b.index), String(b.text ?? '')) }); }
+    if ((m = /^\/code\/sessions\/([\w-]+)\/ask-submit$/.exec(path)) && method === 'POST') { await C.askSubmit(ctx, m[1]); return ok({ ok: true }); }
     if ((m = /^\/code\/sessions\/([\w-]+)\/interrupt$/.exec(path)) && method === 'POST') { await C.interrupt(ctx, m[1]); return ok({ ok: true }); }
     if ((m = /^\/code\/sessions\/([\w-]+)\/mode$/.exec(path)) && method === 'POST') return ok({ mode: await C.setMode(ctx, m[1], String((await h.json()).mode ?? '')) });
     if ((m = /^\/code\/sessions\/([\w-]+)\/model$/.exec(path)) && method === 'POST') { await C.setModel(ctx, m[1], String((await h.json()).model ?? '')); return ok({ ok: true }); }
@@ -75,7 +76,7 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
     if (path === '/code/usage/plan' && method === 'GET') { const r = await C.planUsage(ctx, query.get('force') === '1'); return ok({ ...r, elsewhere: C.elsewhereEstimate(ctx) }); }
     if (path === '/code/external' && method === 'GET') return ok({ sessions: (await X.discover(ctx)).map(({ socket, ...e }) => ({ ...e, socketName: socket.split('/').pop() })) });
-    if ((m = /^\/code\/external\/([\w-]+)\/(info|live|files|changes|history|upload|send|unqueue|keys|screen|term|input|output|commands|usage)$/.exec(path))) {
+    if ((m = /^\/code\/external\/([\w-]+)\/(info|live|files|changes|history|upload|send|unqueue|keys|ask-submit|screen|term|input|output|commands|usage)$/.exec(path))) {
       const [, key, what] = m;
       if (what === 'info' && method === 'GET') return ok(await X.info(ctx, key));
       if (what === 'files' && method === 'GET') return ok({ files: await findFiles(await X.folder(ctx, key), query.get('q') ?? '') });
@@ -85,6 +86,7 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
       if (what === 'history' && method === 'GET') return ok(await X.history(ctx, key, Number(query.get('before') ?? 0) || 0, Number(query.get('limit') ?? 30) || 30));
       if (what === 'send' && method === 'POST') { const queued = await X.sendOrQueueExternal(ctx, key, String((await h.json()).text ?? '')); return ok({ ok: true, queued }); }
       if (what === 'unqueue' && method === 'POST') { const b = await h.json(); return ok({ ok: true, removed: X.removeQueuedExternal(ctx, key, Number(b.index), String(b.text ?? '')) }); }
+      if (what === 'ask-submit' && method === 'POST') { await X.askSubmit(ctx, key); return ok({ ok: true }); }
       if (what === 'keys' && method === 'POST') { const b = await h.json(); await X.keys(ctx, key, Array.isArray(b.keys) ? b.keys.map(String) : [], ALLOWED_KEYS, typeof b.text === 'string' ? b.text : undefined); return ok({ ok: true }); }
       if (what === 'term' && method === 'GET') return ok(await X.terminalScreen(ctx, key));
       if (what === 'input' && method === 'POST') { await X.rawInput(ctx, key, String((await h.json()).data ?? '')); return ok({ ok: true }); }

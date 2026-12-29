@@ -487,7 +487,7 @@ export default async function code(view) {
       }
       if (view === 'chat' && scr?.state === 'permission' && !pick && (t === ta ? !ta.value : !field)) {
         const o = scr.permission.options.find((x) => x.key === e.key); if (o) { e.preventDefault(); e.stopPropagation(); permBox.querySelector(`[data-opt="${o.key}"]`)?.click(); return; }
-        if (['ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); key(MENU_KEYS[e.key]); return; }
+        if (['ArrowUp', 'ArrowDown', 'Escape', ...(scr.permission.ask ? ['ArrowLeft', 'ArrowRight'] : [])].includes(e.key)) { e.preventDefault(); e.stopPropagation(); key(MENU_KEYS[e.key]); return; }
       }
       if (e.key === 'Escape' && !field && view === 'chat' && scr?.state === 'working') { e.preventDefault(); e.stopPropagation(); stopBtn.click(); return; }
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -622,13 +622,23 @@ export default async function code(view) {
       msgs.append(queueEl); if (q.length + typed.length + sending.length && stick) msgs.scrollTop = msgs.scrollHeight;
     }
     /** An option that means "let me say it in words" (Type something, No and tell Claude what to do differently, Other…): a text box opens in the card; Send picks the option, types the words and presses Enter. */
+    // A permission question, or one of Claude's own questions: possibly several steps (tabs), tick-all-that-apply, and a last "submit" page.
+    function permCard(p) {
+      const a = p.ask; const answer = (o, card) => { if ((a ? o.other : true) && FREE_TEXT.test(o.label)) typeAnswer(card, o); else key(...(a?.typing ? ['Up', o.key] : [o.key])); };   // (a number pressed while the cursor is in the text row would be typed into it)
+      const steps = a && a.tabs.length > 1 ? h('div', { class: 'ask-tabs' }, ...a.tabs.map((t, i) => h('span', { class: 'ask-tab' + (i === a.current ? ' on' : ''), 'aria-current': i === a.current ? 'step' : undefined }, t.done ? '✔ ' : '', t.label)), h('span', { class: 'ask-tab' + (a.current === a.tabs.length ? ' on' : '') }, 'Submit')) : '';
+      const options = p.options.map((o) => h('button', { type: 'button', class: 'cc-opt' + (o.selected && !a?.onSubmit ? ' on' : ''), 'data-opt': o.key, ...(a?.multi && o.checked !== undefined ? { role: 'checkbox', 'aria-checked': String(o.checked) } : {}), onclick: (ev) => answer(o, ev.currentTarget.closest('.code-perm')) },
+        h('i', {}, o.key + '.'), h('span', {}, a?.multi ? h('span', { class: 'ask-box' + (o.checked ? ' on' : ''), 'aria-hidden': 'true' }) : '', ...optText(o.label), !a?.multi && o.checked ? ' ✔' : '', o.description ? h('small', { class: 'ask-desc' }, o.description) : '')));
+      const submit = a?.submit ? h('md-filled-button', { class: 'ask-submit', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; await guarded(() => api(`${base}/ask-submit`, { method: 'POST' })); b.disabled = false; poll(); } }, a.submit === 'Next' ? 'Next question' : 'Submit answer') : '';
+      const back = a && a.tabs.length > 1 && a.current !== 0 ? h('button', { type: 'button', class: 'cc-opt esc', 'data-ask': 'back', onclick: () => key(...(a.typing ? ['Up', 'Left'] : ['Left'])) }, h('i', {}, '←'), h('span', {}, 'Previous question')) : '';
+      return h('div', { class: 'card code-perm' + (a ? ' ask' : ''), role: 'alertdialog', 'aria-label': 'Claude is asking' }, steps, h('b', {}, p.question), p.detail ? h('pre', { class: 'code-pre' }, p.detail) : '', h('div', { class: 'code-perm-btns' }, ...options, submit, back, h('button', { type: 'button', class: 'cc-opt esc', onclick: () => key('Escape') }, h('i', {}, 'Esc'), h('span', {}, 'Cancel'))));
+    }
     function typeAnswer(card, o) {
       const open = card.querySelector('.code-perm-type'); if (open) { open.querySelector('md-outlined-text-field')?.focus(); return; }
       const f = h('md-outlined-text-field', { label: o.label.replace(/\s*\((?:esc|shift\+tab)\)\s*$/i, '').replace(/[.…]+$/, ''), class: 'grow', maxlength: '500', 'data-primary': '' });
       const sendBtn = h('md-filled-button', {}, icon('send'), 'Send'); const row = h('div', { class: 'code-perm-type' }, f, h('div', { class: 'code-perm-btns' }, sendBtn, h('md-text-button', { onclick: () => row.remove() }, 'Close')));
       const send = async () => {
         const text = String(f.value || '').replace(/[\r\n]+/g, ' ').trim(); if (!text || sendBtn.disabled) return; sendBtn.disabled = true;
-        try { if (!(await guarded(() => api(`${base}/keys`, { method: 'POST', body: { keys: [o.key] } })))) return; await new Promise((r) => setTimeout(r, 400));   // let Claude Code open its text row
+        try { if (!(scr?.permission?.ask?.typing && o.selected)) { if (!(await guarded(() => api(`${base}/keys`, { method: 'POST', body: { keys: [o.key] } })))) return; await new Promise((r) => setTimeout(r, 400)); }   // let Claude Code open its text row (unless the cursor is already in it)
           if (await guarded(() => api(`${base}/keys`, { method: 'POST', body: { text, keys: ['Enter'] } }))) row.remove(); } finally { sendBtn.disabled = false; poll(); }
       };
       sendBtn.addEventListener('click', send); f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); send(); } });
@@ -643,7 +653,7 @@ export default async function code(view) {
       // Rebuild the question card only when what it says changes. Rebuilding on every poll threw away anything the owner had selected to copy.
       const sig = scr?.state === 'permission' ? 'p' + JSON.stringify(scr.permission) : scr?.state === 'dialog' || scr?.state === 'unknown' && l.dialogText ? 'd' + (scr.state === 'dialog' && scr.hint || l.dialogText || '') : '';
       if (sig !== permSig) { permSig = sig; clear(permBox);
-      if (scr?.state === 'permission') permBox.append(h('div', { class: 'card code-perm', role: 'alertdialog', 'aria-label': 'Claude is asking' }, h('b', {}, scr.permission.question), scr.permission.detail ? h('pre', { class: 'code-pre' }, scr.permission.detail) : '', h('div', { class: 'code-perm-btns' }, ...scr.permission.options.map((o) => h('button', { type: 'button', class: 'cc-opt' + (o.selected ? ' on' : ''), 'data-opt': o.key, onclick: (ev) => (FREE_TEXT.test(o.label) ? typeAnswer(ev.currentTarget.closest('.code-perm'), o) : key(o.key)) }, h('i', {}, o.key + '.'), h('span', {}, ...optText(o.label)))), h('button', { type: 'button', class: 'cc-opt esc', onclick: () => key('Escape') }, h('i', {}, 'Esc'), h('span', {}, 'Cancel')))));
+      if (scr?.state === 'permission') permBox.append(permCard(scr.permission));
       else if (scr?.state === 'dialog' || scr?.state === 'unknown' && l.dialogText) permBox.append(h('div', { class: 'card code-dialog', role: 'dialog', 'aria-label': 'Claude Code' }, h('pre', { class: 'code-pre' }, scr.state === 'dialog' && scr.hint ? scr.hint : (l.dialogText || '').split('\n').filter((x) => x.trim()).slice(-24).join('\n')), h('div', { class: 'code-perm-btns' }, ...[['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right'], ['Enter', 'Enter'], ['Tab', 'Tab'], ['Esc', 'Escape']].map(([lb, k]) => h('md-outlined-button', { 'data-key': k, onclick: () => key(k) }, lb)), h('md-text-button', { onclick: () => seg.querySelector('[data-view=term]').click() }, 'Open in terminal')))); if (sig && stick) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; }); }
       ta.placeholder = scr?.state === 'dialog' ? (touch ? 'A menu is open: use the buttons above' : 'A menu is open: arrow keys, Enter and Esc work here') : suggestion ? suggestion + '   (Tab)' : PLACEHOLDER;
       composer.classList.toggle('busy', scr?.state === 'working'); stopBtn.hidden = scr?.state !== 'working';
@@ -680,7 +690,7 @@ export default async function code(view) {
     async function pollOnce() {
       if (document.hidden) return;
       try {
-        const l = await api(started ? `${base}/live?after=${after}` : `${base}/live?tail=40`); const first = !started;
+        const l = await api((started ? `${base}/live?after=${after}` : `${base}/live?tail=40`) + (view === 'chat' ? '&fit=1' : '')); const first = !started;
         if (started && (l.next < after || (l.fileKey && curFile && l.fileKey !== curFile))) { { const lastReal = [...msgs.children].filter((n) => n !== queueEl && n !== emptyEl && n !== topNote && n !== loadingEl).pop(); if (!lastReal || !lastReal.classList.contains('code-compact')) addMsg({ t: 'note', id: 'clear-' + Date.now(), ts: '', text: 'Conversation cleared', kind: 'compact' }); } skipClearNote = true; topNote.hidden = true; tools.clear(); seen.clear(); orphans.clear(); oldest = 0; started = false; after = 0; again = true; if (stick) msgs.scrollTop = msgs.scrollHeight; usageInfo(); return; }   // the conversation file was replaced (e.g. /clear): start over
         curFile = l.fileKey || curFile; loadingEl.remove(); started = true; after = l.next || after; if (first) { oldest = l.start || 0; topNote.hidden = oldest <= 0; setTimeout(fillUp, 100); }
         let list = l.msgs.filter((m) => { if (skipClearNote && m.t === 'note' && m.kind === 'compact' && /clear/i.test(m.text)) { seen.add(m.id); return false; } if (m.t === 'title' || m.t === 'mode') return true; const k = m.id; if (seen.has(k)) return false; seen.add(k); return true; }); if (first && list.length > 300) { hidden = list.length - 300; list = list.slice(-300); msgs.append(h('div', { class: 'code-note' }, `${hidden} earlier messages are not shown here (they are in the terminal's scrollback and the conversation file).`)); }
@@ -714,7 +724,8 @@ export default async function code(view) {
       const sig = xt.cols + 'x' + xt.rows; if (sig === sizeSig || xt.cols < 20) return; sizeSig = sig;
       api(`${base}/resize`, { method: 'POST', body: { cols: xt.cols, rows: xt.rows } }).then(() => kick(120), () => {});
     };
-    function termShow() {
+    function termShow() { sizeSig = '';   // the chat view may have made the window taller for a long question
+
       if (!xt) {
         xt = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', scrollback: 0, convertEol: false, allowProposedApi: true, theme: { background: '#111111', foreground: '#dddddd' }, screenReaderMode: false });
         fit = new FitAddon(); xt.loadAddon(fit); xt.open(termHost);

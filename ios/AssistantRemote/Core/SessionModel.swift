@@ -61,7 +61,7 @@ final class SessionModel {
         let t0 = Date(); defer { lastMs = Int(Date().timeIntervalSince(t0) * 1000) }
         do {
             // The first load gets a short timeout: a request that hangs on a stale connection is abandoned and retried on a fresh one.
-            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next)], timeout: 12) : try await api.get(prefix + "/live", ["tail": "40"], timeout: 5)
+            let r: LiveReply = loadedFirst ? try await api.get(prefix + "/live", ["after": String(next), "fit": "1"], timeout: 12) : try await api.get(prefix + "/live", ["tail": "40", "fit": "1"], timeout: 5)
             if !loadedFirst { loadedFirst = true; start = r.start ?? 0 }
             merge(r.msgs); next = r.next; live = r; if !r.title.isEmpty { title = r.title }
             error = nil; app.online = true
@@ -126,12 +126,20 @@ final class SessionModel {
         do { _ = try await api.post(prefix + "/keys", body); Haptic.tap() } catch { app.fail(error.localizedDescription) }
         await poll()
     }
+    /// The Next / Submit button under a tick-all-that-apply question.
+    func askSubmit() async {
+        guard let api = app.api else { return }
+        do { _ = try await api.post(prefix + "/ask-submit"); Haptic.success() } catch { app.fail(error.localizedDescription) }
+        await poll()
+    }
     /// Picks an option that opens a text box ("Tell Claude what to do differently"), then types the answer into it.
-    func answer(option key: String, text: String) async -> Bool {
+    func answer(option key: String, text: String, alreadyThere: Bool = false) async -> Bool {
         guard let api = app.api else { return false }
         do {
-            _ = try await api.post(prefix + "/keys", ["keys": [key]])
-            try await Task.sleep(for: .milliseconds(400))   // let Claude Code open its text row
+            if !alreadyThere {
+                _ = try await api.post(prefix + "/keys", ["keys": [key]])
+                try await Task.sleep(for: .milliseconds(400))   // let Claude Code open its text row
+            }
             _ = try await api.post(prefix + "/keys", ["text": text.replacingOccurrences(of: "\n", with: " "), "keys": ["Enter"]])
             Haptic.success(); await poll(); return true
         } catch { app.fail(error.localizedDescription); await poll(); return false }

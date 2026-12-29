@@ -1,7 +1,9 @@
 /** Reads the Claude Code terminal screen (text from tmux capture-pane). Everything the structured transcript can't tell us comes from here. */
 export type ScreenState = 'idle' | 'working' | 'permission' | 'dialog' | 'unknown';
-export interface PermissionOption { key: string; label: string; selected: boolean }
-export interface ScreenInfo { state: ScreenState; working?: string; permission?: { question: string; detail: string; options: PermissionOption[] }; mode?: string; hint?: string; suggestion?: string; effort?: string }
+export interface PermissionOption { key: string; label: string; selected: boolean; description?: string; checked?: boolean; other?: boolean }
+/** Extras for Claude's own questions (AskUserQuestion): several steps as tabs, checkboxes, a Next/Submit button, a row you can type into. */
+export interface AskInfo { tabs: { label: string; done: boolean }[]; current?: number; multi: boolean; submit?: string; onSubmit: boolean; typing: boolean; more: boolean }
+export interface ScreenInfo { state: ScreenState; working?: string; permission?: { question: string; detail: string; options: PermissionOption[]; ask?: AskInfo }; mode?: string; hint?: string; suggestion?: string; effort?: string }
 
 const OPTION = /^\s*(❯|>)?\s*(\d)\.\s+(.+?)\s*$/;
 const RULE = /^[\s─━╌▔▁-]{20,}$/;
@@ -24,6 +26,50 @@ function menuText(lines: string[]): string {
   return body.map((l) => l.slice(Number.isFinite(pad) ? pad : 0).trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\s+$/g, '');
 }
 
+const ASK_HEAD = /^\s*(?:←\s*)?Ask(?:\s+·\s+|\s{2,})(\S.*?)\s*(?:→\s*)?$/;
+/** The question menu, read whole: it can be far taller than a permission prompt, with a description under every choice. */
+function parseAsk(lines: string[]): ScreenInfo['permission'] | null {
+  const filled = lines.map((l, i) => [l, i] as const).filter(([l]) => l.trim());
+  const footer = filled.slice(-3); if (!/esc to cancel/i.test(footer.map(([l]) => l.trim()).join(' '))) return null;
+  let head = lines.length - 1; while (head > 0 && !(ASK_HEAD.test(lines[head]) && RULE.test(lines[head - 1]))) head--;
+  if (head <= 0) return null;
+  const end = footer.find(([l]) => /(?:↑\/↓|←\/→|enter to|space to|esc to)/i.test(l))?.[1] ?? lines.length;
+  const foot = lines.slice(end).join(' ');
+  const tabs = ASK_HEAD.exec(lines[head])![1].split(/\s{2,}/).filter((t) => t !== 'Submit').map((t) => ({ label: t.replace(/\s*[✔✓]$/, ''), done: /[✔✓]$/.test(t) }));
+  const options: PermissionOption[] = []; const above: string[] = []; const about: string[][] = [];
+  let submit: string | undefined, onSubmit = false, more = false;
+  for (const line of lines.slice(head + 1, end)) {
+    if (/^\s*[↑↓]\s*\d+\s+more/.test(line)) { more = true; continue; }
+    const m = /^(\s{0,3}(?:[❯>]\s*)?\s{0,4})(\d{1,2})\.\s+(?:\[([ x✔✓])\]\s*)?(.*?)\s*$/.exec(line);
+    if (m && m[1].length <= 5 && (!options.length || Number(m[2]) === Number(options.at(-1)!.key) + 1)) {
+      const chosen = m[3] === undefined && /\s[✔✓]$/.test(m[4]);
+      options.push({ key: m[2], label: chosen ? m[4].replace(/\s*[✔✓]$/, '') : m[4], selected: /[❯>]/.test(m[1]), ...(m[3] !== undefined ? { checked: m[3] !== ' ' } : chosen ? { checked: true } : {}) });
+      about.push([]); continue;
+    }
+    const button = /^\s*([❯>])?\s+(Next|Submit)\s*$/.exec(line);
+    if (button && options.length) { submit = button[2]; onSubmit = !!button[1]; continue; }
+    if (!line.trim()) continue;
+    if (options.length) about.at(-1)!.push(line.trim()); else above.push(line.trim());
+  }
+  if (!options.length) return null;
+  // (a line break inside a description arrives as a replacement character; the other breaks are only the terminal wrapping)
+  options.forEach((o, i) => { const d = about[i].join(' ').replace(/\uFFFD/g, '\n').trim(); if (d) o.description = d; });
+  const review = options[0].label === 'Submit answers';
+  const multi = !review && options.some((o) => o.checked !== undefined) && !!submit;
+  if (!review) options.at(-1)!.other = true;   // the last row is always the one you can type your own answer into
+  const typing = !review && /ctrl\+g to edit/i.test(foot) && options.at(-1)!.selected;
+  return { question: review ? 'Submit your answers?' : above.join(' '), detail: review ? above.join('\n') : '', options, ask: { tabs, multi, submit, onSubmit, typing, more } };
+}
+/** Which step tab is highlighted, from a capture with escapes (reverse video). */
+export function askTab(ansi: string, tabs: { label: string }[]): number | undefined {
+  for (const line of ansi.split('\n').reverse()) {
+    if (!ASK_HEAD.test(line.replace(/\x1b\[[0-9;:]*m/g, ''))) continue;
+    const on = /\x1b\[(?:[0-9;]*;)?7m([^\x1b]+)/.exec(line)?.[1].replace(/\s*[✔✓]\s*$/, '').trim();
+    const i = tabs.findIndex((t) => t.label === on); return on === 'Submit' ? tabs.length : i < 0 ? undefined : i;
+  }
+  return undefined;
+}
+
 function parseScreenText(text: string): ScreenInfo {
   const lines = text.replace(/\s+$/, '').split('\n'); const tail = lines.slice(-30);
   const joined = tail.join('\n');
@@ -31,6 +77,7 @@ function parseScreenText(text: string): ScreenInfo {
   const modeLine = tail.filter((l) => l.trim()).slice(-3).reverse().find((l) => MODE.test(l) && !OPTION.test(l)); if (modeLine) info.mode = MODE.exec(modeLine)![1].toLowerCase();
   const effort = /[◐◑◒◓○●◔◕]\s*(low|medium|high|xhigh|max)\s*·\s*\/effort/i.exec(tail.slice(-3).join('\n')); if (effort) info.effort = effort[1].toLowerCase();
   const ends = tail.filter((l) => l.trim()).slice(-2).join(' ');
+  const ask = parseAsk(lines); if (ask) return { ...info, state: 'permission', permission: ask };
   // A permission question: numbered options plus "Esc to cancel", near the bottom.
   if (/Esc to cancel/.test(joined) || (!modeLine && MENU_END.test(ends))) {
     const opts: PermissionOption[] = []; let first = -1;

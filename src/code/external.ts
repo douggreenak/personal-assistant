@@ -4,7 +4,7 @@ import type { Ctx } from '../ctx.ts';
 import { makeTmux } from './tmux.ts';
 import { parseScreen, promptSuggestion, type ScreenInfo } from './screen.ts';
 import { encodeCwd, pendingTyped, readBack, readDelta, scanUsage, estimateCost, metaOf, newUsageState, type Msg } from './transcript.ts';
-import { removeQueued, queuedTexts, queueStore, restoreSavedQueues, sendOrQueue, submitText, CodeError, listCommandsAt, commandOutputOf, writeUpload } from './manager.ts';
+import { removeQueued, queuedTexts, queueStore, restoreSavedQueues, sendOrQueue, submitText, CodeError, listCommandsAt, commandOutputOf, writeUpload, askExtras, pressSubmit } from './manager.ts';
 
 /** Claude Code sessions that were started outside this app: any tmux server on the host whose socket the container can see
  *  (the app's own is skipped; its sessions are managed). Found by looking for a pane running `claude`. */
@@ -87,7 +87,7 @@ export function pickTranscript(ctx: Ctx, key: string, cwd: string, screen?: stri
 export async function info(ctx: Ctx, key: string) { const x = await target(ctx, key); return { title: x.session, name: basename(x.cwd) || x.cwd, path: x.cwd }; }
 export async function live(ctx: Ctx, key: string, after: number, tail = 0): Promise<{ start?: number; running: boolean; screen: ScreenInfo | null; dialogText?: string; msgs: Msg[]; next: number; title: string; transcript: boolean; queue?: string[]; typed?: string[]; fileKey?: string; lastActivity: string | null }> {
   let x; try { x = await target(ctx, key); } catch { return { running: false, screen: null, msgs: [], next: 0, title: '', transcript: false, lastActivity: null }; }
-  const raw = await x.t.capture(x.pane).catch(() => ''); const screen = parseScreen(raw); if (screen.state === 'idle') { const sn = await x.t.snapshot(x.pane).catch(() => null); const sg = sn && sn.cursorVisible ? promptSuggestion(sn.text, sn.cursorX, sn.cursorY) : undefined; if (sg) screen.suggestion = sg; } const file = pickTranscript(ctx, key, x.cwd, raw);
+  const raw = await x.t.capture(x.pane).catch(() => ''); const screen = parseScreen(raw); if (screen.state === 'idle') { const sn = await x.t.snapshot(x.pane).catch(() => null); const sg = sn && sn.cursorVisible ? promptSuggestion(sn.text, sn.cursorX, sn.cursorY) : undefined; if (sg) screen.suggestion = sg; } await askExtras(x.t, x.pane, screen, false); const file = pickTranscript(ctx, key, x.cwd, raw);
   let msgs: Msg[] = [], next = 0, last: string | null = null; let start = 0; if (file) { const d = tail ? readBack(file, tail) : readDelta(file, after); msgs = d.msgs; next = d.next; if ('start' in d) start = d.start; last = new Date(statSync(file).mtimeMs).toISOString(); }
   const title = [...msgs].reverse().find((m) => m.t === 'title') as { title: string } | undefined;
   return { running: true, screen, dialogText: screen.state === 'dialog' || screen.state === 'unknown' ? raw.replace(/\n{3,}/g, '\n\n').trimEnd().slice(-3000) : undefined, msgs, next, start, title: title?.title ?? x.session, transcript: !!file, lastActivity: last, queue: queuedTexts('x:' + key), typed: file ? pendingTyped(file) : [], fileKey: file ? file.split('/').pop() : undefined };
@@ -114,6 +114,7 @@ export async function keys(ctx: Ctx, key: string, list: string[], allowed: Set<s
   if (text) await x.t.literal(x.pane, String(text).slice(0, 500).replace(/[\r\n\u0000]/g, ''));
   if (list.length) await x.t.keys(x.pane, list);
 }
+export async function askSubmit(ctx: Ctx, key: string): Promise<void> { const x = await target(ctx, key); await pressSubmit(x.t, x.pane); }
 export async function rawInput(ctx: Ctx, key: string, data: string): Promise<void> { const x = await target(ctx, key); const { deliverRaw } = await import('./manager.ts'); await deliverRaw(x.t, x.pane, data); }
 export async function terminalScreen(ctx: Ctx, key: string) { try { const x = await target(ctx, key); return { running: true, ...(await x.t.snapshot(x.pane)) }; } catch { return { running: false }; } }
 export async function screen(ctx: Ctx, key: string, scrollback = 0) { try { const x = await target(ctx, key); return { running: true, text: await x.t.capture(x.pane, Math.min(2000, Math.max(0, scrollback))) }; } catch { return { running: false, text: '' }; } }

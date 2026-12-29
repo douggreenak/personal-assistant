@@ -175,32 +175,75 @@ struct PermissionCard: View {
     @State private var typing: PermissionOption?
     @State private var words = ""
     @State private var busy = false
+    private var ask: AskInfo? { prompt.ask }
     /// Options that mean "let me say it in words" open a text box instead of only pressing the key.
-    private func isFreeText(_ o: PermissionOption) -> Bool { o.label.range(of: #"type something|tell claude what to do|something else|chat about this|^other\b|\bother\b\.?$"#, options: [.regularExpression, .caseInsensitive]) != nil }
+    private func isFreeText(_ o: PermissionOption) -> Bool {
+        if ask != nil && o.other != true { return false }
+        return o.label.range(of: #"type something|tell claude what to do|something else|chat about this|^other\b|\bother\b\.?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    /// A number pressed while the cursor is in the text row would be typed into it, so move off it first.
+    private func keys(_ k: String) -> [String] { ask?.typing == true ? ["Up", k] : [k] }
     private func send(_ o: PermissionOption) async {
         let t = words.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !busy else { return }
         busy = true; defer { busy = false }
-        if await model.answer(option: o.key, text: t) { typing = nil; words = "" }
+        if await model.answer(option: o.key, text: t, alreadyThere: ask?.typing == true && o.selected) { typing = nil; words = "" }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(prompt.question.isEmpty ? "Claude needs your approval" : prompt.question, systemImage: "hand.raised.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+            if let a = ask, a.tabs.count > 1 { steps(a) }
+            Label(prompt.question.isEmpty ? "Claude needs your approval" : prompt.question, systemImage: ask == nil ? "hand.raised.fill" : "questionmark.bubble.fill").font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
             if !prompt.detail.isEmpty { CodeBlock(text: prompt.detail, maxHeight: 130) }
-            VStack(spacing: 6) {
-                ForEach(prompt.options, id: \.key) { o in
-                    Button { if isFreeText(o) { typing = o } else { Task { await model.keys([o.key]) } } } label: {
-                        HStack { Text("\(o.key)").font(.caption.monospaced()).foregroundStyle(.secondary); Text(o.label).multilineTextAlignment(.leading); Spacer() }
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass).tint(o.selected ? .brand : nil)
-                }
-            }
+            // Long questions scroll; short ones take only the room they need.
+            ViewThatFits(in: .vertical) { options; ScrollView { options } }.frame(maxHeight: 340)
             if let o = typing {
                 TextField("Tell Claude in your own words", text: $words, axis: .vertical).lineLimit(1...4).padding(10).background(.background.opacity(0.7), in: .rect(cornerRadius: 12))
                 HStack { Button("Close") { typing = nil }.buttonStyle(.glass); Spacer(); Button("Send") { Task { await send(o) } }.buttonStyle(.glassProminent).disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty) }
-            } else { Button("Cancel") { Task { await model.keys(["Escape"]) } }.font(.footnote).frame(maxWidth: .infinity, alignment: .trailing) }
+            } else { footer }
         }
         .padding(14).glassCard(22, tint: .orange)
+        .onChange(of: prompt.question) { _, _ in typing = nil; words = "" }   // the next step starts clean
+    }
+    private func steps(_ a: AskInfo) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array((a.tabs.map { ($0.done ? "✓ " : "") + $0.label } + ["Submit"]).enumerated()), id: \.offset) { i, t in
+                    Text(t).font(.caption.weight(i == a.current ? .bold : .regular)).padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(i == a.current ? Color.brand.opacity(0.25) : Color.gray.opacity(0.15), in: .capsule)
+                }
+            }
+        }
+    }
+    private var options: some View {
+        VStack(spacing: 6) {
+            ForEach(prompt.options, id: \.key) { o in
+                Button { if isFreeText(o) { typing = o } else { Task { await model.keys(keys(o.key)) } } } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        if ask?.multi == true, let c = o.checked { Image(systemName: c ? "checkmark.square.fill" : "square") }
+                        else { Text("\(o.key)").font(.caption.monospaced()).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(o.label).multilineTextAlignment(.leading)
+                            if let d = o.description { Text(d).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                        }
+                        Spacer()
+                        if ask?.multi != true, o.checked == true { Image(systemName: "checkmark") }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 16)).tint(o.selected ? .brand : nil)
+                .accessibilityAddTraits(o.checked == true ? .isSelected : [])
+            }
+        }
+    }
+    @ViewBuilder private var footer: some View {
+        if let s = ask?.submit {
+            Button { Task { busy = true; await model.askSubmit(); busy = false } } label: { Text(s == "Next" ? "Next question" : "Submit answer").frame(maxWidth: .infinity) }
+                .buttonStyle(.glassProminent).disabled(busy)
+        }
+        HStack {
+            if let a = ask, a.tabs.count > 1, a.current != 0 { Button("Previous question") { Task { await model.keys(a.typing ? ["Up", "Left"] : ["Left"]) } } }
+            Spacer()
+            Button("Cancel") { Task { await model.keys(["Escape"]) } }
+        }.font(.footnote)
     }
 }
 

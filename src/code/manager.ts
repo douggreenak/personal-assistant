@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
-import { parseScreen, stillTyped, screenSig, promptSuggestion, parseUsageScreen, resetInZone, type ScreenInfo } from './screen.ts';
+import { parseScreen, stillTyped, screenSig, promptSuggestion, parseUsageScreen, resetInZone, askTab, type ScreenInfo } from './screen.ts';
 import { pastConversations, type Past } from './workspace.ts';
 import { estimateElsewhere, type PlanSample } from './elsewhere.ts';
 import { currentSessionId, pendingTyped, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, metaOf, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
@@ -320,12 +320,34 @@ export async function screenText(ctx: Ctx, id: string, scrollback = 0): Promise<
 }
 
 export interface Live { dialogText?: string; running: boolean; screen: ScreenInfo | null; msgs: Msg[]; next: number; start?: number; title: string; transcript: boolean; lastActivity: string | null; queue?: string[]; typed?: string[]; fileKey?: string }
-export async function live(ctx: Ctx, id: string, after: number, tail = 0): Promise<Live> {
+/** For a question from Claude: say which step is showing, and (`fit`) make the window taller when choices are scrolled out of sight. */
+export async function askExtras(t: Tmux, target: string, screen: ScreenInfo | null, fit: boolean): Promise<void> {
+  const ask = screen?.permission?.ask; if (!ask) return;
+  const sn = await t.snapshot(target).catch(() => null); if (!sn) return;
+  ask.current = askTab(sn.text, ask.tabs);
+  if (fit && ask.more && sn.rows < 100) await t.resize(target, sn.cols, 100).catch(() => {});
+}
+/** Presses the Next / Submit button under a tick-all-that-apply question: move down until the cursor is on it, then Enter. */
+export async function pressSubmit(t: Tmux, target: string): Promise<void> {
+  for (let i = 0; i < 14; i++) {
+    const ask = parseScreen(await t.capture(target)).permission?.ask; if (!ask?.submit) throw new CodeError('There is nothing to submit right now.');
+    if (ask.onSubmit) return void (await t.keys(target, ['Enter']));
+    await t.keys(target, ['Down']); await sleep(120);
+  }
+  throw new CodeError('Could not reach the Submit button; use the terminal view.');
+}
+export async function askSubmit(ctx: Ctx, id: string): Promise<void> {
+  const t = await needTmux(ctx); getSession(ctx, id); const name = tmuxName(id); if (!(await t.has(name))) throw new CodeError('This session is stopped.');
+  await pressSubmit(t, name);
+}
+
+export async function live(ctx: Ctx, id: string, after: number, tail = 0, fit = false): Promise<Live> {
   const t = await needTmux(ctx); const s = getSession(ctx, id); const p = getProject(ctx, s.projectId);
   const name = tmuxName(id); const running = await t.has(name);
   const raw = running ? await t.capture(name).catch(() => '') : '';
   const screen = running ? parseScreen(raw) : null;
   if (screen?.state === 'idle') { const sn = await t.snapshot(name).catch(() => null); const sg = sn && sn.cursorVisible ? promptSuggestion(sn.text, sn.cursorX, sn.cursorY) : undefined; if (sg) screen.suggestion = sg; }
+  await askExtras(t, name, screen, fit);
   const file = transcriptPath(ctx.cfg.code.configDir, p.path, id);
   let msgs: Msg[] = [], next = 0, last: string | null = null;
   let start = 0;

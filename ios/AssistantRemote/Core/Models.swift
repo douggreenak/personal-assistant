@@ -99,8 +99,13 @@ enum SessionState: Hashable {
     }
 }
 
-struct PermissionOption: Decodable, Hashable { var key: String; var label: String; var selected: Bool }
-struct PermissionPrompt: Decodable, Hashable { var question: String; var detail: String; var options: [PermissionOption] }
+struct PermissionOption: Decodable, Hashable { var key: String; var label: String; var selected: Bool; var description: String?; var checked: Bool?; var other: Bool? }
+/// Extras for Claude's own questions: step tabs, tick-all-that-apply, a Next/Submit button, a row you can type into.
+struct AskInfo: Decodable, Hashable {
+    struct Tab: Decodable, Hashable { var label: String; var done: Bool }
+    var tabs: [Tab]; var current: Int?; var multi: Bool; var submit: String?; var onSubmit: Bool; var typing: Bool; var more: Bool
+}
+struct PermissionPrompt: Decodable, Hashable { var question: String; var detail: String; var options: [PermissionOption]; var ask: AskInfo? }
 struct ScreenInfo: Decodable, Hashable {
     var state: String
     var working: String?
