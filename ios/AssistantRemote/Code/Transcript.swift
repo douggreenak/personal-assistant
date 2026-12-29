@@ -276,7 +276,7 @@ private struct PictureViewer: View {
     var body: some View {
         NavigationStack {
             GeometryReader { g in
-                ScrollView([.horizontal, .vertical]) { Image(uiImage: image).resizable().scaledToFit().frame(width: g.size.width * zoom * pinch).frame(minWidth: g.size.width, minHeight: g.size.height) }
+                ScrollView([.horizontal, .vertical]) { Image(uiImage: image).resizable().scaledToFit().frame(width: g.size.width * zoom * pinch, height: g.size.height * zoom * pinch).frame(minWidth: g.size.width, minHeight: g.size.height) }
                     .gesture(MagnifyGesture().updating($pinch) { v, s, _ in s = v.magnification }.onEnded { zoom = min(6, max(1, zoom * $0.magnification)) })
                     .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
             }
