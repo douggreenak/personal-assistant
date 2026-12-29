@@ -20,7 +20,7 @@ let prev = { t: 0, s: cpuTimes() };
 let last: number[] = [];
 function cpuPercent(): number[] {
   const now = Date.now();
-  if (now - prev.t >= 1000) {
+  if (now - prev.t >= 500) {   // (short enough for a reading a second, long enough to mean something)
     const cur = cpuTimes();
     last = cur.map((c, i) => { const p = prev.s[i]; if (!p) return 0; const dt = c.total - p.total; return dt > 0 ? Math.round(((dt - (c.idle - p.idle)) / dt) * 100) : 0; });
     prev = { t: now, s: cur };
@@ -53,7 +53,7 @@ function disk(path: string) { try { const s = statfsSync(path); return { path, t
 type Gpu = { engines?: Record<string, number>; power?: number | null; name: string; busy: number | null; memUsed: number | null; memTotal: number | null; clock: number | null; clockMax: number | null; temp: number | null };
 let nv: { at: number; v: Gpu[] } = { at: 0, v: [] };
 function nvidia(): Promise<Gpu[]> {
-  if (Date.now() - nv.at < 1500) return Promise.resolve(nv.v);
+  if (Date.now() - nv.at < 700) return Promise.resolve(nv.v);
   return new Promise((res) => {
     execFile('nvidia-smi', ['--query-gpu=name,utilization.gpu,memory.used,memory.total,clocks.gr,clocks.max.gr,temperature.gpu', '--format=csv,noheader,nounits'], { timeout: 3000 }, (err, so) => {
       const v = err ? [] : so.trim().split('\n').filter(Boolean).map((l) => { const f = l.split(',').map((s) => s.trim()); const n = (x: string) => (Number.isFinite(Number(x)) && x !== '' ? Number(x) : null); return { name: f[0], busy: n(f[1]), memUsed: n(f[2]) === null ? null : n(f[2])! * 1048576, memTotal: n(f[3]) === null ? null : n(f[3])! * 1048576, clock: n(f[4]), clockMax: n(f[5]), temp: n(f[6]) } as Gpu; });
@@ -68,7 +68,7 @@ let igt: { proc: ChildProcess | null; sample: IntelSample | null; seen: number; 
 function startIntel() {
   if (igt.proc || igt.failed) return;
   let proc: ChildProcess;
-  try { proc = spawn('intel_gpu_top', ['-J', '-s', '1000'], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch { igt.failed = true; return; }
+  try { proc = spawn('intel_gpu_top', ['-J', '-s', '500'], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch { igt.failed = true; return; }
   igt.proc = proc; let buf = '', depth = 0, start = -1, inStr = false, esc = false, i0 = 0;
   proc.stdout!.on('data', (d: Buffer) => {
     buf += d.toString();

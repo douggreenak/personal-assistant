@@ -166,6 +166,7 @@ export default async function code(view) {
   }
 
   let mainToken = 0;
+  let lastRes = null;   // the last Resources reading: shown at once on the next visit, while a fresh one is fetched
   let creating = false;   // declared up here: everything below `return cleanup` is only functions, and a `let` there would never be set
   async function renderMain() {
     const tok = ++mainToken; mainTimers.forEach(clearInterval); mainTimers = []; const tm = mainTimers;
@@ -276,13 +277,24 @@ export default async function code(view) {
     draw(); tm.push(setInterval(() => { if (!document.hidden && !document.querySelector('md-dialog[open], md-menu[open]')) draw(); }, 4000));
   }
 
+  // Brings `el` up to date with `next` without replacing what is already there, so bars glide to their new value and nothing flickers or jumps.
+  function morph(el, next) {
+    for (const a of [...el.attributes]) if (!next.hasAttribute(a.name)) el.removeAttribute(a.name);
+    for (const a of next.attributes) if (el.getAttribute(a.name) !== a.value) el.setAttribute(a.name, a.value);
+    const have = [...el.childNodes], want = [...next.childNodes];
+    want.forEach((n, i) => { const o = have[i];
+      if (!o) el.append(n); else if (o.nodeName !== n.nodeName) o.replaceWith(n);
+      else if (o.nodeType === 3) { if (o.data !== n.data) o.data = n.data; } else morph(o, n); });
+    for (const o of have.slice(want.length)) o.remove();
+  }
+
   // ---- Resources ----
   function resourcesPage(el, tm) {
     const GB = (n) => (n / 1073741824).toFixed(n >= 1.07e10 ? 0 : 1) + ' GB'; const pc = (n) => Math.max(0, Math.min(100, Math.round(n)));
     const lvl = (n) => (n >= 90 ? 'hot' : n >= 70 ? 'warm' : '');
     const meter = (label, pct, detail) => h('div', { class: 'ubar' }, h('div', { class: 'field-row' }, h('div', { class: 't' }, label), h('div', { class: 'muted' }, detail)), h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-label': label }, h('div', { style: `width:${pct}%`, class: lvl(pct) })));
-    const box = h('div', {}, spinner('Reading stats'));
-    const draw = async () => { let j; try { j = await api('/code/resources'); } catch (e) { clear(box).append(h('div', { class: 'err' }, e.message)); return; }
+    const box = h('div', { class: 'res-live' }), problem = h('div', { class: 'err', hidden: true }); let waiting = false;
+    const show = (j) => {
       const m = j.mem, used = m.total - m.available, parts = [];
       parts.push(h('h3', {}, 'CPU'), meter(`${j.cpu.threads} threads`, pc(j.cpu.percent), j.cpu.percent + '%'), h('div', { class: 'help' }, `${j.cpu.model} · load ${j.cpu.load.map((x) => x.toFixed(2)).join(' / ')}`));
       if (j.cpu.perCore.length > 1) parts.push(h('div', { class: 'res-cores' }, ...j.cpu.perCore.map((c, i) => h('div', { class: 'res-core', title: `Thread ${i}: ${c}%` }, h('div', { style: `height:${pc(c)}%`, class: lvl(c) })))));
@@ -299,9 +311,14 @@ export default async function code(view) {
       parts.push(h('h3', {}, 'Disk'), ...j.disks.map((d) => meter(d.path, pc(((d.total - d.free) / d.total) * 100), `${GB(d.total - d.free)} of ${GB(d.total)}`)));
       const up = j.uptime, days = Math.floor(up / 86400), hrs = Math.floor((up % 86400) / 3600);
       parts.push(h('h3', {}, 'Other'), h('div', { class: 's' }, 'Up ' + (days ? days + ' d ' : '') + hrs + ' h'), ...(j.temps.length ? [h('div', { class: 's' }, 'Temperatures: ' + j.temps.map((t) => `${t.label} ${t.c} °C`).join(' · '))] : []));
-      clear(box).append(...parts); };
-    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('memory'), 'Server resources'), box));
-    draw(); tm.push(setInterval(() => { if (!document.hidden) draw(); }, 2000));
+      morph(box, h('div', { class: 'res-live' }, ...parts)); };
+    const draw = async () => { if (waiting) return; waiting = true;   // never two readings at once on a slow link
+      try { lastRes = await api('/code/resources'); problem.hidden = true; if (box.querySelector('.spin-wait')) box.replaceChildren(); show(lastRes); }
+      catch (e) { problem.textContent = e.message; problem.hidden = false; if (!lastRes) box.replaceChildren(); }   // keep the last numbers on screen
+      finally { waiting = false; } };
+    if (lastRes) show(lastRes); else box.append(h('div', { class: 'spin-wait' }, spinner('Reading stats')));
+    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('memory'), 'Server resources'), problem, box));
+    draw(); tm.push(setInterval(() => { if (!document.hidden) draw(); }, 1000));
   }
 
   // ---- Usage ----

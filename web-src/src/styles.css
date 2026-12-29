@@ -1334,3 +1334,11 @@ pre.lb-doc { white-space: pre-wrap; word-break: break-word; font: .8rem/1.5 var(
 .ask-box { display: inline-block; width: .8em; height: .8em; margin-right: .5em; border: 1.5px solid var(--md-sys-color-outline); border-radius: 3px; vertical-align: -.05em; }
 .ask-box.on { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-primary); box-shadow: inset 0 0 0 2px var(--cc-card, #fff); }
 body.code-page .code-perm .code-perm-btns > .ask-submit { width: auto; align-self: flex-start; margin: 6px 8px; position: sticky; bottom: 0; z-index: 1; }
+
+/* Resources: one reading a second, and the bars move to it instead of jumping */
+.res-live .ubar .bar > div { transition: width .9s linear, background-color .3s; }
+.res-live .res-core > div { transition: height .9s linear, background-color .3s; }
+.res-live > * { animation: res-in .25s ease-out; }
+.res-live .muted, .res-live .help { font-variant-numeric: tabular-nums; }
+@keyframes res-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .res-live .ubar .bar > div, .res-live .res-core > div { transition: none; } .res-live > * { animation: none; } }

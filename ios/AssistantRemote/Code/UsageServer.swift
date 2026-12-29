@@ -107,7 +107,7 @@ struct ServerView: View {
         .navigationTitle("Server").inlineTitle()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await load() }
-        .task { while !Task.isCancelled { if let api = app.api, let r: Resources = await app.track({ try await api.get("/code/resources") }) { res = r }; try? await Task.sleep(for: .seconds(3)) } }
+        .task { while !Task.isCancelled { if let api = app.api, let r: Resources = await app.track({ try await api.get("/code/resources") }) { withAnimation(.smooth(duration: 0.8)) { res = r } }; try? await Task.sleep(for: .seconds(1)) } }
         .refreshable { await load() }
         .confirmationDialog("Stop this tmux session?", isPresented: Binding(get: { kill != nil }, set: { if !$0 { kill = nil } }), titleVisibility: .visible) {
             Button("Stop", role: .destructive) { if let k = kill { Task { await stop(k) } } }
@@ -140,7 +140,7 @@ private struct ResourcesSection: View {
     private func gb(_ n: Double) -> String { let v = n / 1_073_741_824; return String(format: v >= 10 ? "%.0f GB" : "%.1f GB", v) }
     private func meter(_ label: String, _ percent: Double, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack { Text(label).lineLimit(1); Spacer(); Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary) }
+            HStack { Text(label).lineLimit(1); Spacer(); Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary).contentTransition(.numericText()) }
             ProgressView(value: min(100, max(0, percent)), total: 100).tint(percent >= 90 ? .red : percent >= 70 ? .orange : .green)
         }.padding(.vertical, 2)
     }
