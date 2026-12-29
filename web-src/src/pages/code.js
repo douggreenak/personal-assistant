@@ -627,15 +627,21 @@ export default async function code(view) {
     // Your message is on screen the moment you press Send (or leaves the queue), and stays until the conversation file has it
     let sending = [], lastQ = [], lastTyped = []; const deleted = new Set();
     const flat = (t) => String(t).replace(/\s+/g, ' ').trim();
-    const sent = (text) => { sending = sending.filter((x) => x.key !== flat(text)); };
+    // Claude can record a waiting message before the server takes it off the list, so remember what has arrived: it must not be shown a second time.
+    let arrived = []; const since = new Map();   // since: when each waiting message was first seen
+    const sent = (text) => { const key = flat(text); sending = sending.filter((x) => x.key !== key); arrived = [...arrived.slice(-20), { key, at: Date.now() }]; };
+    const landed = (t) => { const i = arrived.findIndex((a) => a.key === flat(t) && a.at >= (since.get(t) ?? Infinity) - 5000); if (i < 0) return false; arrived.splice(i, 1); return true; };
     const addSending = (text) => { sending.push({ text, key: flat(text), at: Date.now() }); drawQueue(lastQ, lastTyped); };
     function drawQueue(q, typed = []) {
-      for (const t of lastQ) if (!q.includes(t) && !deleted.delete(t) && !typed.includes(t)) sending.push({ text: t, key: flat(t), at: Date.now() });   // it just went in
+      for (const t of [...q, ...typed]) if (!since.has(t)) since.set(t, Date.now());
+      for (const t of lastQ) if (!q.includes(t) && !typed.includes(t)) { if (!deleted.delete(t) && !landed(t)) sending.push({ text: t, key: flat(t), at: Date.now() }); since.delete(t); }   // it just went in
+      // still on the list but already in the conversation above: show it once
+      const up = (t) => arrived.some((a) => a.key === flat(t) && a.at >= since.get(t) - 1500);
       lastQ = q; lastTyped = typed; const waiting = new Set([...q, ...typed].map(flat)); sending = sending.filter((x) => !waiting.has(x.key) && Date.now() - x.at < 15000);
-      const sig = [q.length, typed.length, ...q, ...typed, ...sending.map((x) => x.key)].join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
-      clear(queueEl).append(...sending.map((x) => h('div', { class: 'bubble me code-user sending' }, userBody(x.text))), ...q.map((t, i) => h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { deleted.add(t); try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))),
+      const sig = [q.length, typed.length, ...q.map((t) => t + up(t)), ...typed.map((t) => t + up(t)), ...sending.map((x) => x.key)].join('\u0000'); if (sig === queueSig && queueEl.isConnected && msgs.lastElementChild === queueEl) return; queueSig = sig;
+      clear(queueEl).append(...sending.map((x) => h('div', { class: 'bubble me code-user sending' }, userBody(x.text))), ...q.map((t, i) => up(t) ? '' : h('div', { class: 'bubble me code-user queued', title: 'Waiting for Claude to finish — it goes in automatically' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting', h('button', { type: 'button', class: 'queued-del', title: 'Delete — don\'t send this message', 'aria-label': 'Delete queued message', onclick: async () => { deleted.add(t); try { await api(`${base}/unqueue`, { method: 'POST', body: { index: i, text: t } }); } catch (e) { toast(e.message || 'Could not delete it', { error: true }); } poll(); } }, icon('delete'))))),
         // typed straight into Claude Code (the terminal): it holds these itself, so they can't be deleted from here
-        ...typed.map((t) => h('div', { class: 'bubble me code-user queued', title: 'Claude reads this at its next step' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting'))));
+        ...typed.map((t) => up(t) ? '' : h('div', { class: 'bubble me code-user queued', title: 'Claude reads this at its next step' }, userBody(t), h('div', { class: 'queued-note' }, icon('schedule'), 'Waiting'))));
       msgs.append(queueEl); if (q.length + typed.length + sending.length && stick) msgs.scrollTop = msgs.scrollHeight;
     }
     /** An option that means "let me say it in words" (Type something, No and tell Claude what to do differently, Other…): a text box opens in the card; Send picks the option, types the words and presses Enter. */

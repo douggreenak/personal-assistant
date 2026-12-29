@@ -53,6 +53,11 @@ try {
     const st = page.locator('.cc-status'); const was = await st.getAttribute('data-mode'); for (const m of ['manual', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'dontAsk']) { await st.evaluate((e, v) => { e.dataset.mode = v; }, m); await look(m); } await st.evaluate((e, v) => { e.dataset.mode = v; }, was); await page.emulateMedia({ colorScheme: null }); assert.ok(!bad.length, [...new Set(bad)].slice(0, 8).join(" | "));
   });
   await step('Esc stops Claude while it works', async () => { await ta.focus(); await page.keyboard.type('SLOW job'); await key('Enter'); await page.locator('.code-working').waitFor(); await key('Escape'); await page.locator('.code-working').waitFor({ state: 'hidden', timeout: 5000 }); });
+  await step('a message that waited its turn shows once, not twice', async () => {
+    await ta.focus(); await page.keyboard.type('SLOW again'); await key('Enter'); await page.locator('.code-working').waitFor(); await ta.fill('and then this one'); await key('Enter'); await page.locator('.bubble.queued', { hasText: 'and then this one' }).waitFor();
+    await msgs.locator('.bubble.me:not(.queued):not(.sending)', { hasText: 'and then this one' }).waitFor({ timeout: 30000 }); const mine = msgs.locator('.bubble.me', { hasText: 'and then this one' });
+    for (let i = 0; i < 12; i++) { assert.equal(await mine.count(), 1, `copies ${i / 2}s after it went in`); await w(500); }
+  });
   await step('Ctrl+O hides and shows what Claude does', async () => { const t = page.locator('.cc-tool').first(); await key('Control+o'); assert.ok(!(await t.isVisible())); await key('Control+o'); assert.ok(await t.isVisible()); });
   await step('Changes shows the uncommitted diff', async () => { await page.locator('[data-view=diff]').click(); const f = page.locator('.cc-file[data-path="src/totals.py"]'); await f.waitFor(); assert.equal(await f.locator('.add').last().innerText().then((x) => /c$/.test(x.trim())), true); await page.locator('[data-view=chat]').click(); });
   await step('phone: tapping the mode line while typing opens the modes', async () => {
