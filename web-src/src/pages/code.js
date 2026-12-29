@@ -136,6 +136,7 @@ export default async function code(view) {
   clear(view).append(head(!status.tmux), layout);
   let externals = [];
   let sideSig = '';
+  let sideTop = 0;   // where the session list is scrolled to; redrawing it must not send it back to the top
   function drawSide(list, force) {
     projects = list; const sig = JSON.stringify([list, externals, r.kind, r.id, curProject]); if (!force && sig === sideSig) return; sideSig = sig;   // only touch the sidebar when something in it changed
     const rows = [];
@@ -147,11 +148,13 @@ export default async function code(view) {
         h('span', { class: 'sdot ' + (s.running ? (s.state === 'working' ? 'work' : s.state === 'permission' || s.state === 'dialog' ? 'ask' : 'on') : ''), title: (STATE[s.running ? s.state : 'stopped'] || STATE.unknown)[0] }), h('span', { class: 'stitle' }, s.aiTitle || s.title)));
     }
     if (externals.length) { rows.push(h('div', { class: 'code-proj ext-head' }, h('span', { class: 'code-proj-name' }, icon('terminal'), h('span', {}, 'On this computer')))); for (const x of externals) rows.push(h('button', { class: 'code-srow' + (r.kind === 'x' && r.id === x.key ? ' sel' : ''), 'data-ext': x.key, title: x.cwd, onclick: () => go('x/' + x.key) }, h('span', { class: 'sdot' + (x.claude ? (x.state === 'working' ? ' work' : x.state === 'permission' || x.state === 'dialog' ? ' ask' : ' on') : ''), title: x.claude ? (STATE[x.state || 'unknown'] || STATE.unknown)[0] : '' }), h('span', { class: 'stitle' }, x.name + ' · ' + x.session + (x.claude ? '' : ' (' + x.command + ')')))); }
+    const before = side.querySelector('.code-side-list'); if (before?.clientHeight) sideTop = before.scrollTop;   // (a hidden list reads 0, so keep what we had)
     clear(side).append(
       h('div', { class: 'code-side-top' }, h('md-filled-tonal-button', { class: 'grow', onclick: () => (list.length === 1 ? newSessionDialog(list[0], status) : list.length ? pickProjectDialog(list) : addProjectDialog()) }, icon('add'), 'New session')),
       h('div', { class: 'code-side-list' }, ...(rows.length ? rows : [h('p', { class: 'muted s', style: 'padding:8px 12px' }, 'No projects yet. Add a folder to start.')]),
         h('button', { class: 'code-addproj', onclick: () => addProjectDialog() }, icon('add'), 'Add project')),
       h('div', { class: 'code-side-foot' }, h('button', { class: r.kind === 'u' ? 'sel' : '', 'data-nav': 'usage', onclick: () => go('u') }, icon('speed'), 'Usage'), h('button', { class: r.kind === 'r' ? 'sel' : '', 'data-nav': 'resources', onclick: () => go('r') }, icon('memory'), 'Resources'), h('button', { class: r.kind === 't' ? 'sel' : '', 'data-nav': 'server', onclick: () => go('t') }, icon('dns'), 'Server')));
+    side.querySelector('.code-side-list').scrollTop = sideTop;
   }
   const refreshSide = async () => { try { const [pj, ex] = await Promise.all([api('/code/projects'), api('/code/external').catch(() => ({ sessions: [] }))]); externals = ex.sessions; drawSide(pj.projects); } catch { /* retry */ } };
   drawSide(projects); refreshSide();
@@ -180,7 +183,8 @@ export default async function code(view) {
   }
   await renderMain();
   // Moving between sessions, projects, Usage and Server swaps only the right-hand panel; the sidebar, the page and its scroll stay put.
-  page.soft = async () => { r = route(); setCur(); drawSide(projects, true); await renderMain(); return true; };
+  let listY = 0;   // on a phone the whole page scrolls the list, so remember the place while a chat is open
+  page.soft = async () => { if (layout.dataset.pane === 'list') listY = scrollY; r = route(); setCur(); drawSide(projects, true); await renderMain(); if (layout.dataset.pane === 'list') scrollTo(0, listY); return true; };
   return cleanup;
 
   function head(warn) { return warn ? h('div', { class: 'card high', style: 'border-left:4px solid var(--md-sys-color-error);margin-bottom:12px' }, h('b', {}, 'The tmux server for Claude Code is not reachable'), h('p', { class: 'muted' }, 'Sessions cannot run until it is. See Settings → Code, or docs/web-ui.md (Code tab).')) : ''; }
