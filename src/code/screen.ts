@@ -11,9 +11,25 @@ const RULE = /^[\s─━╌▔▁-]{20,}$/;
 const MENU_END = /\besc to (?:cancel|close|exit|go back|dismiss)\b/i;
 const MODE = /(auto mode|manual mode|plan mode|accept edits|bypass permissions|don't ask|dontAsk)(?:\s+on)?/i;
 
+/** On a wide terminal Claude Code can dock a panel (the file diffs) beside the chat. A captured row then holds both, so the panel's edge and
+ *  contents would be read as part of the status line or a question: cut it off at its left border. */
+export function withoutPanel(text: string): string {
+  const lines = text.split('\n');
+  // Screen column → position in the string (emoji and CJK take two columns but one character).
+  const at = (line: string, col: number): number => { let c = 0, i = 0; for (const ch of line) { if (c >= col) return c === col ? i : -1; c += /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFF00-\uFF60\p{Emoji_Presentation}]/u.test(ch) ? 2 : 1; i += ch.length; } return -1; };
+  const width = (s: string) => { let n = 0; while (at(s + ' ', n) !== s.length && n <= s.length * 2) n++; return n; };
+  for (const line of lines) {
+    const i = line.search(/│─{10,}/); if (i < 0) continue;
+    const col = width(line.slice(0, i)); if (col < 40) continue;
+    const cuts = lines.map((l) => { const j = at(l, col); return j >= 0 && l[j] === '│' ? j : -1; });
+    if (cuts.filter((j) => j >= 0).length >= 6) return lines.map((l, n) => (cuts[n] >= 0 ? l.slice(0, cuts[n]).trimEnd() : l)).join('\n');
+  }
+  return text;
+}
+
 /** The parsed screen; `sig` (not enumerable, so it never reaches the API) is the bottom of the raw screen, to tell a still screen from an animating one. */
 export function parseScreen(text: string): ScreenInfo {
-  const info = parseScreenText(text);
+  const info = parseScreenText(withoutPanel(text));
   Object.defineProperty(info, 'sig', { value: text.replace(/\s+$/, '').split('\n').slice(-10).map((l) => l.replace(/\d+/g, '#').trimEnd()).join('\n'), enumerable: false });
   return info;
 }
