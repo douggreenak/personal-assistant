@@ -228,9 +228,7 @@ struct UsageOverview: Decodable {
 }
 struct PlanSection: Decodable, Identifiable, Hashable { var label: String; var percent: Int; var resets: String; var id: String { label } }
 struct PlanData: Decodable { var sections: [PlanSection]; var session: String? }
-struct PlanUsage: Decodable { var data: PlanData?; var error: String?; var cached: Bool?; var elsewhere: [Elsewhere]? }
-/// The server's estimate of how much of the plan was used outside its own sessions.
-struct Elsewhere: Decodable, Hashable { var label: String; var status: String; var ratios: Int; var needed: Int; var since: Double?; var rise: Double?; var elsewherePct: Double?; var elsewhereCost: Double? }
+struct PlanUsage: Decodable { var data: PlanData?; var error: String?; var cached: Bool? }
 struct Resources: Decodable {
     struct CPU: Decodable { var model: String; var threads: Int; var percent: Double; var perCore: [Double]; var load: [Double] }
     struct Memory: Decodable { var total: Double; var available: Double; var swapTotal: Double; var swapFree: Double }

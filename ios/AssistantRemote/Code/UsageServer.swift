@@ -22,7 +22,6 @@ struct UsageView: View {
                     }
                 } else if let e = plan?.error { Text(e).font(.footnote).foregroundStyle(.secondary) }
                 else { HStack { ProgressView(); Text("Reading Claude Code's /usage…").font(.footnote).foregroundStyle(.secondary) } }
-                ForEach(plan?.elsewhere ?? [], id: \.self) { e in if let t = elsewhereText(e) { VStack(alignment: .leading, spacing: 2) { Text("\(e.label): used elsewhere").font(.footnote.weight(.semibold)); Text(t).font(.footnote).foregroundStyle(.secondary) } } }
                 Button { Task { await loadPlan(force: true) } } label: { Label("Refresh limits", systemImage: "arrow.clockwise") }.disabled(loadingPlan)
             }
             if let u = usage {
@@ -52,12 +51,6 @@ struct UsageView: View {
     }
     func row(_ k: String, _ t: UsageTotals) -> some View {
         HStack { Text(k); Spacer(); VStack(alignment: .trailing) { Text(String(format: "$%.2f", t.cost)).monospacedDigit(); Text("\(compact(t.tokens)) tokens").font(.caption).foregroundStyle(.secondary) } }
-    }
-    func elsewhereText(_ e: Elsewhere) -> String? {
-        if e.status == "learning" { return "Still learning how this server's usage maps to your plan (\(e.ratios) of \(e.needed) readings)." }
-        guard let pct = e.elsewherePct, let rise = e.rise else { return nil }
-        let since = e.since.map { " since " + Date(timeIntervalSince1970: $0 / 1000).formatted(date: .abbreviated, time: .shortened) } ?? ""
-        return pct >= 1 ? "About \(Int(pct.rounded())) of the \(Int(rise)) points\(since) came from outside this server, roughly " + String(format: "$%.2f", e.elsewhereCost ?? 0) + " at list price. This is an estimate." : "Nothing noticeable from outside this server\(since)."
     }
     func loadUsage() async { if let api = app.api, let u: UsageOverview = await app.track({ try await api.get("/code/usage", ["days": String(days)]) }) { usage = u } }
     func loadPlan(force: Bool) async {
