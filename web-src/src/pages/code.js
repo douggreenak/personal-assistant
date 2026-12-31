@@ -93,7 +93,7 @@ function userBody(text) {
 
 // Rough sizes in tokens, for scale on the Usage page (prose ≈ 1.33 tokens a word; source code ≈ 4 bytes a token)
 const WORKS = [
-  ['The Great Gatsby', 63e3], ['The Hobbit', 127e3], ['the original Doom source code', 350e3], ['The Lord of the Rings', 640e3], ['War and Peace', 780e3], ['the King James Bible', 1.04e6],
+  ['The Great Gatsby', 63e3], ['The Hobbit', 127e3], ['the original Doom source code', 350e3], ['the whole Lord of the Rings series (all three books)', 640e3], ['War and Peace', 780e3], ['the King James Bible', 1.04e6],
   ['the complete works of Shakespeare', 1.2e6], ['the Harry Potter series', 1.45e6], ['A Song of Ice and Fire (five books)', 2.35e6], ['SQLite (the one-file source)', 2.5e6], ['The Wheel of Time', 5.9e6],
   ['the Encyclopaedia Britannica', 58e6], ['the Linux kernel source', 400e6], ['English Wikipedia (article text)', 6.5e9],
 ];
@@ -114,7 +114,7 @@ function scaleCard() {
   const draw = () => {
     if (!totals) return; const [, , count, lead] = KINDS.find(([id]) => id === kind); const n = count(totals);
     const line = (start, name, size) => h('p', {}, start + ' ', h('b', {}, times(n / size)), ' ' + name + '.');
-    clear(out).append(line(lead, 'The Lord of the Rings', 640e3), line('That is', 'the Linux kernel source', 400e6),
+    clear(out).append(line(lead, 'the whole Lord of the Rings series (all three books)', 640e3), line('That is', 'the Linux kernel source', 400e6),
       h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, h('th', {}, 'Compared with'), h('th', {}, 'Its tokens'), h('th', {}, 'Times'))),
         h('tbody', {}, WORKS.map(([name, size]) => h('tr', {}, h('td', {}, name[0].toUpperCase() + name.slice(1)), h('td', {}, kfmt(size)), h('td', {}, times(n / size)))))),
       h('div', { class: 'help' }, `All time: ${kfmt(n)} tokens of this kind. Book and code sizes are rough estimates.`));
