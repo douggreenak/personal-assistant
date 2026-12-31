@@ -5,15 +5,9 @@ import { resources } from './resources.ts';
 import { ALLOWED_KEYS } from './tmux.ts';
 import { makeTmux } from './tmux.ts';
 import type { Ctx } from '../ctx.ts';
-import { readFileSync } from 'node:fs';
 import { allowedFile, thumbnail } from './media.ts';
 
-/** A file for the chat: an upload, or something Claude read or made (rules in media.ts). */
-export function uploadedFile(ctx: Ctx, path: string): { data: Buffer; type: string } {
-  const f = allowedFile(ctx, path); return { data: readFileSync(f.file), type: f.type };
-}
-
-export interface RouteHelpers { json(limit?: number): Promise<Record<string, unknown>>; body(limit: number): Promise<Buffer>; send(status: number, body: unknown): void; raw(data: Buffer, type: string): void }
+export interface RouteHelpers { json(limit?: number): Promise<Record<string, unknown>>; body(limit: number): Promise<Buffer>; send(status: number, body: unknown): void; raw(data: Buffer, type: string): void; upload(): C.Upload; file(f: { file: string; size: number; type: string }): void }
 
 /** The Code tab's API (everything under /code). Returns false when the path is not one of ours. */
 export async function codeRoutes(ctx: Ctx, path: string, method: string, query: URLSearchParams, h: RouteHelpers): Promise<boolean> {
@@ -69,9 +63,9 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if ((m = /^\/code\/sessions\/([\w-]+)\/output$/.exec(path)) && method === 'GET') return ok({ text: await C.commandOutput(ctx, m[1], query.get('cmd') ?? '') });
     if ((m = /^\/code\/sessions\/([\w-]+)\/commands$/.exec(path)) && method === 'GET') return ok({ commands: C.listCommands(ctx, m[1]) });
     if ((m = /^\/code\/sessions\/([\w-]+)\/usage$/.exec(path)) && method === 'GET') return ok(C.sessionUsage(ctx, m[1]));
-    if ((m = /^\/code\/sessions\/([\w-]+)\/upload$/.exec(path)) && method === 'POST') return ok({ path: C.saveUpload(ctx, m[1], await h.body(51 * 1024 * 1024), query.get('name') ?? 'file') });
+    if ((m = /^\/code\/sessions\/([\w-]+)\/upload$/.exec(path)) && method === 'POST') return ok({ path: await C.saveUpload(ctx, m[1], h.upload(), query.get('name') ?? 'file') });
     if (path === '/code/thumb' && method === 'GET') { const f = await thumbnail(ctx, query.get('path') ?? '', Number(query.get('page') ?? 1)); h.raw(f.data, f.type); return true; }
-    if (path === '/code/file' && method === 'GET') { const f = uploadedFile(ctx, query.get('path') ?? ''); h.raw(f.data, f.type); return true; }
+    if (path === '/code/file' && method === 'GET') { h.file(allowedFile(ctx, query.get('path') ?? '')); return true; }
     if (path === '/code/usage' && method === 'GET') return ok(C.usageOverview(ctx, Math.min(90, Math.max(1, Number(query.get('days') ?? 14) || 14))));
     if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
     if (path === '/code/usage/plan' && method === 'GET') { const r = await C.planUsage(ctx, query.get('force') === '1'); return ok(r); }
@@ -82,7 +76,7 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
       if (what === 'files' && method === 'GET') return ok({ files: await findFiles(await X.folder(ctx, key), query.get('q') ?? '') });
       if (what === 'changes' && method === 'GET') return ok(await changes(await X.folder(ctx, key)));
       if (what === 'live' && method === 'GET') return ok(await X.live(ctx, key, Math.max(0, Number(query.get('after') ?? 0) || 0), Math.min(100, Number(query.get('tail') ?? 0) || 0)));
-      if (what === 'upload' && method === 'POST') return ok({ path: await X.upload(ctx, key, await h.body(51 * 1024 * 1024), query.get('name') ?? 'file') });
+      if (what === 'upload' && method === 'POST') return ok({ path: await X.upload(ctx, key, h.upload(), query.get('name') ?? 'file') });
       if (what === 'history' && method === 'GET') return ok(await X.history(ctx, key, Number(query.get('before') ?? 0) || 0, Number(query.get('limit') ?? 30) || 30));
       if (what === 'send' && method === 'POST') { const queued = await X.sendOrQueueExternal(ctx, key, String((await h.json()).text ?? '')); return ok({ ok: true, queued }); }
       if (what === 'unqueue' && method === 'POST') { const b = await h.json(); return ok({ ok: true, removed: X.removeQueuedExternal(ctx, key, Number(b.index), String(b.text ?? '')) }); }

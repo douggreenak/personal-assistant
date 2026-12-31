@@ -69,6 +69,29 @@ struct API: Sendable {
 
     func delete(_ path: String) async throws { _ = try await run(request("DELETE", path)) }
 
+    /// Uploads get their own session: a large file takes far longer than the two minutes other requests are allowed.
+    private static let uploads: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.waitsForConnectivity = false; c.timeoutIntervalForResource = 6 * 3600
+        return URLSession(configuration: c)
+    }()
+
+    /// Streams the file from disk, so its size is not limited by the phone's memory.
+    func upload(_ path: String, name: String, file: URL) async throws -> String {
+        struct R: Decodable { let path: String }
+        let r = request("POST", path, query: [URLQueryItem(name: "name", value: name)], contentType: nil, timeout: 300)
+        var r2 = r; r2.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await Self.uploads.upload(for: r2, fromFile: file) }
+        catch { throw APIError(message: "The upload was interrupted: \(error.localizedDescription)") }
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            throw APIError(message: said?["error"] as? String ?? "The upload failed (\(status)).", status: status)
+        }
+        return try JSONDecoder().decode(R.self, from: data).path
+    }
+
     func upload(_ path: String, name: String, data: Data) async throws -> String {
         struct R: Decodable { let path: String }
         let out = try await run(request("POST", path, query: [URLQueryItem(name: "name", value: name)], body: data, contentType: "application/octet-stream", timeout: 120))

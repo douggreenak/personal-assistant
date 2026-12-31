@@ -4,7 +4,7 @@ import type { Ctx } from '../ctx.ts';
 import { makeTmux } from './tmux.ts';
 import { parseScreen, promptSuggestion, type ScreenInfo } from './screen.ts';
 import { encodeCwd, pendingTyped, readBack, readDelta, scanUsage, estimateCost, metaOf, newUsageState, type Msg } from './transcript.ts';
-import { removeQueued, queuedTexts, queueStore, restoreSavedQueues, sendOrQueue, submitText, CodeError, listCommandsAt, commandOutputOf, writeUpload, askExtras, pressSubmit } from './manager.ts';
+import { removeQueued, queuedTexts, queueStore, restoreSavedQueues, sendOrQueue, submitText, CodeError, listCommandsAt, commandOutputOf, writeUpload, askExtras, pressSubmit, type Upload } from './manager.ts';
 
 /** Claude Code sessions that were started outside this app: any tmux server on the host whose socket the container can see
  *  (the app's own is skipped; its sessions are managed). Found by looking for a pane running `claude`. */
@@ -130,4 +130,4 @@ export async function history(ctx: Ctx, key: string, before: number, limit = 30)
   const x = await target(ctx, key); const f = pickTranscript(ctx, key, x.cwd); if (!f || before <= 0) return { msgs: [], start: 0 };
   const r = readBack(f, Math.min(100, Math.max(1, limit)), before); return { msgs: r.msgs, start: r.start };
 }
-export async function upload(ctx: Ctx, key: string, data: Buffer, name: string): Promise<string> { const x = await target(ctx, key); return writeUpload(join(x.cwd, '.claude-uploads'), data, name); }
+export async function upload(ctx: Ctx, key: string, up: Upload, name: string): Promise<string> { const x = await target(ctx, key); return writeUpload(join(x.cwd, '.claude-uploads'), up, name); }

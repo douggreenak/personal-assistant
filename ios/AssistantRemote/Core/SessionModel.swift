@@ -173,6 +173,10 @@ final class SessionModel {
         guard let api = app.api else { return nil }
         return await app.act(nil) { try await api.upload(prefix + "/upload", name: name, data: data) }
     }
+    func upload(file: URL, name: String) async -> String? {
+        guard let api = app.api else { return nil }
+        return await app.act(nil) { try await api.upload(prefix + "/upload", name: name, file: file) }
+    }
     func terminal() async -> TermReply? {
         guard let api = app.api else { return nil }
         return await app.track { try await api.get(prefix + "/term") }

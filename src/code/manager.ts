@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync, createWriteStream, rmSync, statfsSync } from 'node:fs';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
@@ -485,14 +487,26 @@ export async function bootResume(ctx: Ctx): Promise<number> {
 
 // ---------- pictures ----------
 /** Files attached in the Code tab land in <project>/.claude-uploads/ (inside the project, so Claude can read them without a permission prompt). Any file type. */
-export function saveUpload(ctx: Ctx, id: string, data: Buffer, nameIn: string): string {
-  const s = getSession(ctx, id); return writeUpload(join(getProject(ctx, s.projectId).path, '.claude-uploads'), data, nameIn);
+/** Uploads are streamed to disk, so their size is limited by the disk and not by memory. */
+export const UPLOAD_MAX = 2 * 1024 ** 3;
+const DISK_SPARE = 2 * 1024 ** 3;   // never fill the disk to the brim: the database lives on it too
+export interface Upload { stream: Readable; length?: number }
+export function saveUpload(ctx: Ctx, id: string, up: Upload, nameIn: string): Promise<string> {
+  const s = getSession(ctx, id); return writeUpload(join(getProject(ctx, s.projectId).path, '.claude-uploads'), up, nameIn);
 }
-export function writeUpload(dir: string, data: Buffer, nameIn: string): string {
-  if (!data.length) throw new CodeError('That file is empty.'); if (data.length > 50 * 1024 * 1024) throw new CodeError('Files can be up to 50 MB.');
-  const raw = String(nameIn || 'file').split(/[\\/]/).pop()!; const m = /\.([A-Za-z0-9]{1,8})$/.exec(raw); const ext = m ? m[1].toLowerCase() : 'bin';
+export async function writeUpload(dir: string, up: Upload, nameIn: string): Promise<string> {
+  const tooBig = () => new CodeError('Files can be up to 2 GB.', 413); const length = up.length ?? 0;
+  if (length > UPLOAD_MAX) throw tooBig();
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${Date.now()}-${raw.replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '_').slice(0, 50) || 'file'}.${ext}`); writeFileSync(file, data); return file;
+  const disk = statfsSync(dir); if (length > disk.bavail * disk.bsize - DISK_SPARE) throw new CodeError('There is not enough free disk space on the server for that file.', 507);
+  const raw = String(nameIn || 'file').split(/[\\/]/).pop()!; const m = /\.([A-Za-z0-9]{1,8})$/.exec(raw); const ext = m ? m[1].toLowerCase() : 'bin';
+  const file = join(dir, `${Date.now()}-${raw.replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '_').slice(0, 50) || 'file'}.${ext}`);
+  let size = 0; const count = new Transform({ transform(chunk, _enc, done) { size += chunk.length; done(size > UPLOAD_MAX ? tooBig() : null, chunk); } });
+  try {
+    await pipeline(up.stream, count, createWriteStream(file + '.part'));
+    if (!size) throw new CodeError('That file is empty.');
+    renameSync(file + '.part', file); return file;
+  } catch (e) { rmSync(file + '.part', { force: true }); throw e instanceof CodeError ? e : new CodeError('The upload did not finish.'); }
 }
 
 // ---------- usage ----------

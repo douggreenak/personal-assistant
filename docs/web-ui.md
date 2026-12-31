@@ -91,3 +91,6 @@ What you have typed but not sent is kept on the server (`GET`/`POST /drafts`), s
 
 ## File previews in the Code tab
 Files Claude reads, writes or names get a thumbnail you can open: pictures, PDFs, video, audio, documents and text (source files only when Claude writes them). Served files must be inside the projects folder, or in a Claude scratch folder (`/tmp/claude-*/…/scratchpad/`, seen through the read-only `/tmp:/host-tmp` mount). Hidden folders and files that look like secrets are never previewed (rules in `src/code/media.ts`). Scratch files disappear when the host clears `/tmp`, and their previews with them.
+
+## Attaching large files
+The **+** button in a session takes files up to 2 GB. They are streamed straight to `<project>/.claude-uploads/` with a progress figure; you can switch to another chat while one uploads (closing or reloading the page stops it), and the **×** cancels. The server refuses a file that would leave under 2 GB of disk free. Nothing deletes old attachments for you.

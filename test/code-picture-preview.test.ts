@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeCtx } from './helpers.ts';
-import { uploadedFile } from '../src/code/routes.ts';
+import { allowedFile } from '../src/code/media.ts';
 import { thumbnail } from '../src/code/media.ts';
 
 const base = mkdtempSync(join(tmpdir(), 'pic-')); const root = join(base, 'ws'); mkdirSync(join(root, 'demo'), { recursive: true }); mkdirSync(join(base, 'outside'));
@@ -13,13 +13,13 @@ writeFileSync(join(root, 'demo', 'shot.png'), 'x'); writeFileSync(join(root, 'de
 symlinkSync(join(base, 'outside', 'secret.png'), join(root, 'demo', 'link.png'));
 
 test('files inside the projects folder can be previewed; private, hidden and outside files cannot', () => {
-  assert.equal(uploadedFile(ctx, join(root, 'demo', 'shot.png')).type, 'image/png');
-  assert.equal(uploadedFile(ctx, join(root, 'demo', 'notes.txt')).type, 'text/plain; charset=utf-8');
+  assert.equal(allowedFile(ctx, join(root, 'demo', 'shot.png')).type, 'image/png');
+  assert.equal(allowedFile(ctx, join(root, 'demo', 'notes.txt')).type, 'text/plain; charset=utf-8');
   mkdirSync(join(root, '.ssh')); writeFileSync(join(root, '.ssh', 'notes.txt'), 'x'); writeFileSync(join(root, 'demo', 'credentials.md'), 'x'); writeFileSync(join(root, 'demo', 'server.pem'), 'x');
-  for (const f of [join(root, '.ssh', 'notes.txt'), join(root, 'demo', 'credentials.md'), join(root, 'demo', 'server.pem')]) assert.throws(() => uploadedFile(ctx, f), /Not an uploaded file/);
-  assert.throws(() => uploadedFile(ctx, join(base, 'outside', 'secret.png')), /Not an uploaded file/);
-  assert.throws(() => uploadedFile(ctx, join(root, 'demo', 'link.png')), /Not an uploaded file/);   // a link out of the folder is followed, then refused
-  assert.throws(() => uploadedFile(ctx, join(root, 'demo', 'missing.png')), /No such file/);
+  for (const f of [join(root, '.ssh', 'notes.txt'), join(root, 'demo', 'credentials.md'), join(root, 'demo', 'server.pem')]) assert.throws(() => allowedFile(ctx, f), /Not an uploaded file/);
+  assert.throws(() => allowedFile(ctx, join(base, 'outside', 'secret.png')), /Not an uploaded file/);
+  assert.throws(() => allowedFile(ctx, join(root, 'demo', 'link.png')), /Not an uploaded file/);   // a link out of the folder is followed, then refused
+  assert.throws(() => allowedFile(ctx, join(root, 'demo', 'missing.png')), /No such file/);
 });
 
 test('thumbnails: the start of a text file, and nothing but existence for the rest', async () => {

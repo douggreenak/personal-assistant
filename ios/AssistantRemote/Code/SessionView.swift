@@ -123,9 +123,9 @@ struct SessionView: View {
         uploading = true; defer { uploading = false }
         for url in urls {
             let ok = url.startAccessingSecurityScopedResource(); defer { if ok { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { app.fail("Couldn't read \(url.lastPathComponent)."); continue }
-            guard data.count <= 50 * 1024 * 1024 else { app.fail("\(url.lastPathComponent) is over 50 MB."); continue }
-            if let p = await model.upload(data, name: url.lastPathComponent) { attached.append(p) }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size <= 2 * 1024 * 1024 * 1024 else { app.fail("\(url.lastPathComponent) is over 2 GB."); continue }
+            if let p = await model.upload(file: url, name: url.lastPathComponent) { attached.append(p) }
         }
     }
 

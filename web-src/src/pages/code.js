@@ -1,4 +1,4 @@
-import { api, getToken } from '../api.js';
+import { api, getToken, uploadFile } from '../api.js';
 import { syncDraft } from '../drafts.js';
 import { page, h, icon, clear, spinner, wheel, empty, chip, dialog, confirmDialog, toast, guarded, ago, fmtDate, pictureAttach, noEmoji, menu as uiMenu } from '../ui.js';
 /** Attaches a ⋯ menu of [label, action] pairs to its button (the menu element has to be in the page to show). */
@@ -28,10 +28,15 @@ const go = (path) => { location.hash = '#/code' + (path ? '/' + path : ''); };
 // ---- attachments in the conversation: "@/…/.claude-uploads/file" lines become cards; pictures open in a viewer with a download button ----
 const ATT = /^@(\/.*\/\.claude-uploads\/[^/\n]+)[ \t]*$/gm;
 const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const UPLOAD_MAX = 2 * 1024 ** 3;
+// Uploads outlive the chat they were started in: a large one takes minutes, and switching chats must not lose it.
+const held = new Map();        // draft key → files still uploading, or finished while that chat was closed
+const composers = new Map();   // draft key → the message box that is open for it
+window.addEventListener('beforeunload', (e) => { if ([...held.values()].some((s) => [...s].some((f) => !f.path))) e.preventDefault(); });
 const blobs = new Map();
 const blobOf = (path) => { if (!blobs.has(path)) blobs.set(path, fetch('/code/file?path=' + encodeURIComponent(path), { headers: { authorization: 'Bearer ' + getToken() } }).then(async (r) => { if (!r.ok) throw new Error('missing'); const b = await r.blob(); return { blob: b, url: URL.createObjectURL(b) }; }).catch((e) => { blobs.delete(path); throw e; })); return blobs.get(path); };
 const niceName = (path) => path.split('/').pop().replace(/^\d{10,}-/, '');
-const bytes = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+const bytes = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 const saveAs = (url, name) => { const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); };
 // What a file is, for its thumbnail and viewer
 const VID = /\.(mp4|mov|webm)$/i, AUD = /\.(mp3|wav|m4a)$/i, PDF = /\.pdf$/i, TXT = /\.(txt|md|csv|tsv|log|json|html?|xml|xaml|ya?ml|toml|ini|conf|css|py|jsx?|mjs|cjs|tsx?|sh|bat|swift|java|kt|cs|rs|go|c|cpp|h|sql)$/i;
@@ -364,13 +369,22 @@ export default async function code(view) {
     // Attachments: any file, uploaded as soon as it is picked/pasted/dropped; the message then carries @path for each.
     let files = []; const strip = h('div', { class: 'pics code-files', hidden: true }); const fin = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': 'Choose files' });
     const uploading = () => files.some((f) => !f.path && !f.error);
+    const boxKey = (ext ? 'ext:' : 'code:') + sid; const waiting = held.get(boxKey) ?? new Set(); held.set(boxKey, waiting);
     const drawFiles = () => { strip.hidden = !files.length; sendBtn.disabled = uploading(); sendBtn.title = uploading() ? 'Uploading… one moment' : '';
-      clear(strip).append(...files.map((f, n) => { const busy = !f.path && !f.error; const sz = f.size >= 1e6 ? (f.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1e3)) + ' KB';
+      clear(strip).append(...files.map((f, n) => { const busy = !f.path && !f.error; const sz = bytes(f.size || 0);
         return h('div', { class: 'code-file' + (f.error ? ' bad' : busy ? ' busy' : ''), 'aria-busy': String(busy) },
           busy ? h('span', { class: 'code-file-wheel', role: 'status', 'aria-label': 'Uploading ' + f.name }, wheel('sm')) : icon(f.error ? 'error' : f.type.startsWith('image/') ? 'image' : 'description'),
-          h('span', { class: 'fname' }, f.name), h('span', { class: 'muted s' }, f.error ? 'failed' : busy ? 'uploading… ' + sz : f.size ? sz : ''),
-          h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { files.splice(n, 1); drawFiles(); draft.changed(); } }, icon('close'))); })); };
-    const addFiles = (list) => { for (const file of list) { if (files.length >= 10) { toast('At most 10 files per message.', { error: true }); break; } const f = { name: file.name || 'file', type: file.type || '', size: file.size, path: '', error: false }; files.push(f); api(`${base}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', raw: file }).then((r) => { f.path = r.path; draft.changed(); }).catch((e) => { f.error = true; toast(e.message, { error: true }); }).finally(drawFiles); } drawFiles(); };
+          h('span', { class: 'fname' }, f.name), h('span', { class: 'muted s' }, f.error ? 'failed' : busy ? `uploading… ${Math.floor((f.progress || 0) * 100)}% of ${sz}` : f.size ? sz : ''),
+          h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { files.splice(n, 1); waiting.delete(f); f.abort?.(); drawFiles(); draft.changed(); } }, icon('close'))); })); };
+    const progress = (f) => { const el = strip.children[files.indexOf(f)]?.querySelector('.muted.s'); if (el) el.textContent = `uploading… ${Math.floor(f.progress * 100)}% of ${bytes(f.size)}`; };
+    const addFiles = (list) => { for (const file of list) {
+      if (files.length >= 10) { toast('At most 10 files per message.', { error: true }); break; }
+      if (file.size > UPLOAD_MAX) { toast(`${file.name} is over 2 GB.`, { error: true }); continue; }
+      const f = { name: file.name || 'file', type: file.type || '', size: file.size, path: '', error: false, progress: 0 }; files.push(f); waiting.add(f);
+      const up = uploadFile(`${base}/upload?name=${encodeURIComponent(f.name)}`, file, (p) => { f.progress = p; composers.get(boxKey)?.progress(f); }); f.abort = up.abort;
+      up.done.then((r) => { f.path = r.path; composers.get(boxKey)?.finished(f); })
+        .catch((e) => { if (e.message === 'cancelled') return; f.error = true; waiting.delete(f); toast(`${f.name}: ${e.message}`, { error: true }); composers.get(boxKey)?.finished(f); });
+    } drawFiles(); };
     fin.addEventListener('change', () => { addFiles([...fin.files]); fin.value = ''; });
     ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files ?? [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
     const attachBtn = h('md-icon-button', { 'aria-label': 'Attach files', title: 'Attach files (or paste / drop them)', onclick: () => fin.click() }, icon('add'));
@@ -458,6 +472,10 @@ export default async function code(view) {
         files = [...d.files.map((f) => ({ ...f, name: f.name || f.path.split('/').pop(), error: false })), ...files.filter((f) => !f.path)]; drawFiles();
       },
       stash: (t) => remember(t.trim()) });
+    composers.set(boxKey, { progress: (f) => { if (ta.isConnected) progress(f); }, finished: (f) => {
+      if (!ta.isConnected) return;   // the chat is closed: the file stays held until it is opened again
+      if (f.path) waiting.delete(f); drawFiles(); draft.changed(); } });
+    if (waiting.size) { files = [...waiting]; for (const f of files) if (f.path) waiting.delete(f); drawFiles(); draft.changed(); }
     ta.addEventListener('keydown', (e) => {
       if (e.isComposing) return; const eat = () => { e.preventDefault(); e.stopPropagation(); }; const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
       if (pick && plain) {

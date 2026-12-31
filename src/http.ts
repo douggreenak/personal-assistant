@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync, rmSync, createReadStream } from 'node:fs';
 import { join, extname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -311,7 +311,7 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
       if (!ctx.cfg.indexPaths.length) throw new HttpError(400, 'No index paths configured.');
       return send(res, 200, await indexPaths(ctx.db, ctx.cfg.indexPaths));
     }
-    if (path.startsWith('/code') && await codeRoutes(ctx, path, method, url.searchParams, { json: (limit) => readJson(req, limit), body: (limit) => readBody(req, limit), send: (st, b) => send(res, st, b), raw: (data, type) => { res.writeHead(200, { 'content-type': type, 'content-length': data.length, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }); res.end(data); } })) return;
+    if (path.startsWith('/code') && await codeRoutes(ctx, path, method, url.searchParams, { json: (limit) => readJson(req, limit), body: (limit) => readBody(req, limit), upload: () => ({ stream: req, length: Number(req.headers['content-length']) || undefined }), send: (st, b) => send(res, st, b), raw: (data, type) => { res.writeHead(200, { 'content-type': type, 'content-length': data.length, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }); res.end(data); }, file: (f) => { res.writeHead(200, { 'content-type': f.type, 'content-length': f.size, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }); pipeline(createReadStream(f.file), res).catch(() => res.destroy()); } })) return;
     if (path === '/backup/export' && method === 'GET') {
       const { data, info } = createBackup(ctx, url.searchParams.get('secrets') !== '0');
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': data.length, 'cache-control': 'no-store', 'content-disposition': `attachment; filename="assistant-backup-${info.createdAt.slice(0, 10)}.backup"`, 'x-backup-info': JSON.stringify(info) });
@@ -359,11 +359,13 @@ export function createHttp(ctx: Ctx, deps: HttpDeps): Server {
     throw new HttpError(404, 'Not found.');
   }
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     try { await route(req, res); }
     catch (e) {
       if (e instanceof HttpError || e instanceof WorkflowError) return send(res, e.status, { error: e.message });
       console.error(e); send(res, 500, { error: 'Internal error.' });
     }
   });
+  server.requestTimeout = 6 * 3600_000;   // Node's default of 5 minutes would cut off a large upload on a slow link
+  return server;
 }

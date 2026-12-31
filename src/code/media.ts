@@ -35,7 +35,8 @@ export function allowedFile(ctx: Ctx, path: string): { file: string; size: numbe
     }
     if (!picture && (!(TEXT.test(file) || OTHER.test(file)) || PRIVATE.test(basename(file)))) throw new C.CodeError('Not an uploaded file.', 403);
   }
-  if (st.size > (picture ? 20 : 51) * 1024 * 1024) throw new C.CodeError('Too large.', 413);
+  const mine = basename(dirname(file)) === '.claude-uploads';   // whatever could be attached can be fetched back
+  if (st.size > (mine ? C.UPLOAD_MAX : (picture ? 20 : 51) * 1024 * 1024)) throw new C.CodeError('Too large.', 413);
   const ext = extname(file).slice(1).toLowerCase();
   return { file, size: st.size, type: TYPES[ext] ?? (TEXT.test(file) ? 'text/plain; charset=utf-8' : 'application/octet-stream') };
 }
