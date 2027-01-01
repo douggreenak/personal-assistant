@@ -229,6 +229,8 @@ struct UsageOverview: Decodable {
 struct PlanSection: Decodable, Identifiable, Hashable { var label: String; var percent: Int; var resets: String; var id: String { label } }
 struct PlanData: Decodable { var sections: [PlanSection]; var session: String? }
 struct PlanUsage: Decodable { var data: PlanData?; var error: String?; var cached: Bool? }
+struct UsagePicture: Decodable, Identifiable, Hashable { var id: String; var path: String; var name: String; var size: Int; var at: Double }
+struct UsagePictures: Decodable { var pictures: [UsagePicture] }
 struct Resources: Decodable {
     struct CPU: Decodable { var model: String; var threads: Int; var percent: Double; var perCore: [Double]; var load: [Double] }
     struct Memory: Decodable { var total: Double; var available: Double; var swapTotal: Double; var swapFree: Double }

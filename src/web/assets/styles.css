@@ -1343,6 +1343,17 @@ body.code-page .code-perm .code-perm-btns > .ask-submit { width: auto; align-sel
 @keyframes res-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .res-live .ubar .bar > div, .res-live .res-core > div { transition: none; } .res-live > * { animation: none; } }
 
+/* Usage page: kept screenshots */
+.upics-card.drop { outline: 2px dashed var(--md-sys-color-primary); outline-offset: -6px; }
+.upics { display: flex; flex-direction: column; margin-top: 8px; max-height: 420px; overflow-y: auto; }
+.upic { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.upic:last-child { border-bottom: 0; }
+.upic-thumb { flex: none; width: 72px; height: 52px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: pointer; background: var(--md-sys-color-surface-container-highest); color: inherit; }
+.upic-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.upic-text { flex: 1; min-width: 0; }
+.upic-name { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .upic { gap: 8px; } .upic-thumb { width: 52px; height: 44px; } }
+
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.
  * Copyright (c) 2012-2013, Christopher Jeffrey (MIT License)

@@ -327,6 +327,27 @@ export default async function code(view) {
   }
 
   // ---- Usage ----
+  /** Screenshots of usage on other devices, kept on the server. */
+  function picturesCard() {
+    const list = h('div', { class: 'upics' }); const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': 'Choose usage pictures' });
+    const load = async () => { try { const { pictures } = await api('/code/usage/pictures'); clear(list).append(...(pictures.length ? pictures.map(row) : [h('div', { class: 'help' }, 'No pictures yet.')])); } catch (e) { clear(list).append(h('div', { class: 'err' }, e.message)); } };
+    const row = (pic) => { const thumb = h('button', { type: 'button', class: 'upic-thumb', 'aria-label': 'View ' + pic.name, onclick: () => lightbox(pic.path) }, icon('image'));
+      blobOf(pic.path).then((b) => thumb.replaceChildren(h('img', { src: b.url, alt: '' }))).catch(() => {});
+      return h('div', { class: 'upic' }, thumb, h('div', { class: 'upic-text' }, h('div', { class: 'upic-name' }, pic.name), h('div', { class: 'muted s' }, `${fmtDate(new Date(pic.at).toISOString())} · ${bytes(pic.size)}`)),
+        h('md-icon-button', { 'aria-label': 'Download ' + pic.name, title: 'Download', onclick: () => download(pic.path) }, icon('download')),
+        h('md-icon-button', { 'aria-label': 'Delete ' + pic.name, title: 'Delete', onclick: async () => { if (!(await confirmDialog('Delete picture', `Delete ${pic.name}?`, 'Delete'))) return; await guarded(() => api('/code/usage/pictures/' + pic.id, { method: 'DELETE' })); load(); } }, icon('delete'))); };
+    const add = async (files) => { for (const f of files) { try { await api('/code/usage/pictures?name=' + encodeURIComponent(f.name || 'picture'), { method: 'POST', raw: f }); } catch (e) { toast(`${f.name}: ${e.message}`, { error: true }); } } load(); };
+    input.addEventListener('change', () => { add([...input.files]); input.value = ''; });
+    const card = h('div', { class: 'card upics-card' }, h('h2', {}, icon('photo_library'), 'Usage pictures', h('span', { class: 'grow' }), h('md-text-button', { onclick: () => input.click() }, icon('upload'), 'Upload')),
+      h('div', { class: 'help' }, 'Keep screenshots of usage on your other devices here. You can also drop or paste them.'), list, input);
+    card.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) { e.preventDefault(); card.classList.add('drop'); } });
+    card.addEventListener('dragleave', () => card.classList.remove('drop'));
+    card.addEventListener('drop', (e) => { card.classList.remove('drop'); if (e.dataTransfer?.files?.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
+    const paste = (e) => { if (!card.isConnected) return document.removeEventListener('paste', paste); const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); add(files); } };
+    document.addEventListener('paste', paste);
+    load(); return card;
+  }
+
   function usagePage(el, tm) {
     const planBox = h('div', {}, spinner('Reading plan usage')); const tokBox = h('div', {}, spinner());
     const loadPlan = async (force) => { clear(planBox).append(spinner('Reading plan usage')); try { const p = await api('/code/usage/plan' + (force ? '?force=1' : ''));
@@ -345,7 +366,7 @@ export default async function code(view) {
         h('div', { class: 'grid cols-2' }, h('div', { class: 'card' }, h('h2', {}, 'By project'), table(u.byProject, 'Project')), h('div', { class: 'card' }, h('h2', {}, 'By model'), table(u.byModel, 'Model'))),
         ...(u.byMachine && u.byMachine.length > 1 ? [h('div', { class: 'card' }, h('h2', {}, icon('computer'), 'By machine'), table(u.byMachine, 'Machine'), h('div', { class: 'help' }, 'Other computers report their own Claude Code usage with the small script in scripts/claude-usage-report.mjs (see docs/remote-usage.md). Plan limits above already count every device on your account.'))] : []),
         h('div', { class: 'card' }, h('h2', {}, 'Busiest sessions'), table(u.sessions, 'Session'))); };
-    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('speed'), 'Plan limits', h('span', { class: 'grow' }), h('md-text-button', { onclick: () => loadPlan(true) }, icon('refresh'), 'Refresh')), planBox), tokBox);
+    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('speed'), 'Plan limits', h('span', { class: 'grow' }), h('md-text-button', { onclick: () => loadPlan(true) }, icon('refresh'), 'Refresh')), planBox), picturesCard(), tokBox);
     loadPlan(false); loadTok(); tm.push(setInterval(() => { if (!document.hidden) loadTok(); }, 20000));
   }
 

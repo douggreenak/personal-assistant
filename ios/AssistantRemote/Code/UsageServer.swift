@@ -1,5 +1,7 @@
 import SwiftUI
 import Charts
+import PhotosUI
+import UniformTypeIdentifiers
 
 struct UsageView: View {
     @Environment(AppModel.self) private var app
@@ -8,6 +10,8 @@ struct UsageView: View {
     @State private var usage: UsageOverview?
     @State private var days = 14
     @State private var loadingPlan = false
+    @State private var pictures: [UsagePicture] = []
+    @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
         List {
@@ -24,6 +28,16 @@ struct UsageView: View {
                 else { HStack { ProgressView(); Text("Reading Claude Code's /usage…").font(.footnote).foregroundStyle(.secondary) } }
                 Button { Task { await loadPlan(force: true) } } label: { Label("Refresh limits", systemImage: "arrow.clockwise") }.disabled(loadingPlan)
             }
+            Section {
+                ForEach(pictures) { p in
+                    HStack(spacing: 12) {
+                        ServerFile(path: p.path)
+                        VStack(alignment: .leading) { Text(p.name).lineLimit(2); Text(Date(timeIntervalSince1970: p.at / 1000).formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .swipeActions { Button("Delete", role: .destructive) { Task { await removePicture(p) } } }
+                }
+                PhotosPicker(selection: $picked, matching: .images) { Label("Upload pictures", systemImage: "square.and.arrow.up") }
+            } header: { Text("Usage pictures") } footer: { Text("Screenshots of usage on your other devices. Tap one to view or save it.") }
             if let u = usage {
                 Section("Estimated spend") {
                     row("Today", u.today); row("Last 7 days", u.week); row("All time", u.total)
@@ -46,11 +60,30 @@ struct UsageView: View {
         .navigationTitle("Usage").inlineTitle()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await loadPlan(force: false) }
+        .task { await loadPictures() }
+        .onChange(of: picked) { _, items in Task { await addPictures(items) } }
         .task(id: days) { await loadUsage() }
         .refreshable { await loadUsage() }
     }
     func row(_ k: String, _ t: UsageTotals) -> some View {
         HStack { Text(k); Spacer(); VStack(alignment: .trailing) { Text(String(format: "$%.2f", t.cost)).monospacedDigit(); Text("\(compact(t.tokens)) tokens").font(.caption).foregroundStyle(.secondary) } }
+    }
+    func loadPictures() async { if let api = app.api, let l: UsagePictures = await app.track({ try await api.get("/code/usage/pictures") }) { pictures = l.pictures } }
+    func addPictures(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty, let api = app.api else { return }
+        defer { picked = [] }
+        for (i, item) in items.enumerated() {
+            guard var data = try? await item.loadTransferable(type: Data.self) else { app.fail("Couldn't read that picture."); continue }
+            // The server takes PNG, JPEG, GIF and WebP; camera photos are usually HEIC.
+            if !item.supportedContentTypes.contains(where: { $0.conforms(to: .png) || $0.conforms(to: .jpeg) }), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) { data = jpeg }
+            _ = await app.act(nil) { try await api.upload("/code/usage/pictures", name: "usage-\(Int(Date().timeIntervalSince1970))-\(i)", data: data) }
+        }
+        await loadPictures()
+    }
+    func removePicture(_ p: UsagePicture) async {
+        guard let api = app.api else { return }
+        _ = await app.act("Deleted") { try await api.delete("/code/usage/pictures/\(p.id)") }
+        await loadPictures()
     }
     func loadUsage() async { if let api = app.api, let u: UsageOverview = await app.track({ try await api.get("/code/usage", ["days": String(days)]) }) { usage = u } }
     func loadPlan(force: Bool) async {

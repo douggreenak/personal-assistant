@@ -90,6 +90,7 @@ Claude Code agents run in tmux sessions (dedicated tmux socket `assistant-code`)
 - `GET /code/sessions/:id/files?q=` files and folders matching `q` (for `@`) · `GET /code/sessions/:id/changes` uncommitted git changes as parsed diffs (git hooks, filters and external diff tools are switched off)
 - `GET /code/projects/:id/past` earlier conversations in that folder · `POST /code/projects/:id/resume` `{id}` continues one as a session
 - `GET /code/usage?days=` token totals by day/project/model/session (estimated cost) · `GET /code/usage/plan[?force=1]` plan limits read from Claude Code's `/usage` screen (no model call, cached 5 min)
+- `GET /code/usage/pictures` screenshots kept on the Usage page · `POST /code/usage/pictures?name=` (raw PNG/JPEG/GIF/WebP, up to 25 MB) · `DELETE /code/usage/pictures/<id>`; the files are in `<data>/usage-pictures/`, read back through `GET /code/file`
 - `GET /code/tmux` · `POST /code/tmux/:name/kill`
 Note: the agent runs as the same user as the assistant, so it can reach anything the container can (including `/data`). New sessions start on Sonnet with **bypass permissions** (no prompts) by default — set `CODE_ALLOW_BYPASS=0` to forbid that and fall back to the default mode. A create request with no body is enough: `POST /code/projects/{id}/sessions {}`.
 
