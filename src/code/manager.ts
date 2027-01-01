@@ -8,6 +8,7 @@ import type { Ctx } from '../ctx.ts';
 import { sniffImage } from '../images.ts';
 import { ALLOWED_KEYS, makeTmux, parseRawInput, type Snapshot, type Tmux } from './tmux.ts';
 import { parseScreen, stillTyped, screenSig, promptSuggestion, parseUsageScreen, resetInZone, askTab, type ScreenInfo } from './screen.ts';
+import { listManual } from './usagemanual.ts';
 import { pastConversations, type Past } from './workspace.ts';
 import { currentSessionId, pendingTyped, estimateCost, readBack, readDelta, scanUsage, scanUsageInc, newUsageState, metaOf, type UsageState, transcriptPath, type Msg, type UsageRow } from './transcript.ts';
 
@@ -535,8 +536,9 @@ export function sessionUsage(ctx: Ctx, id: string) { const s = getSession(ctx, i
 export function usageOverview(ctx: Ctx, days = 14) {
   saveAllUsage(ctx);   // bring the stored history up to date, then read everything (all time) from the database
   const all = (ctx.db.prepare('SELECT session_id AS session, machine, day, model, project_id AS project, project_name AS projectName, session_title AS title, input, output, cache_read AS cacheRead, cache_write AS cacheWrite, messages FROM code_usage').all() as unknown as (UsageRow & { session: string; project: string; projectName: string; title: string; machine: string })[]);
+  for (const e of listManual(ctx)) all.push({ ...e, session: '', project: '', projectName: 'Entered by hand', title: '', machine: e.device || 'Entered by hand', messages: 0 });
   const today = new Date(); const dayList = Array.from({ length: days }, (_, i) => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.cfg.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(today.getTime() - (days - 1 - i) * 86400000)));   // days in the owner's time zone
-  const bySession = new Map<string, typeof all>(); for (const r of all) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r]);
+  const bySession = new Map<string, typeof all>(); for (const r of all) if (r.session) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r]);
   const perSession = [...bySession.values()].map((rows) => { const t = sum(rows); return { id: rows[0].session, title: rows[0].title, project: rows[0].projectName, machine: rows[0].machine, tokens: t.input + t.output + t.cacheRead + t.cacheWrite, cost: t.cost }; });
   const byDay = dayList.map((day) => ({ day, ...sum(all.filter((r) => r.day === day)) }));
   const group = (key: (r: (typeof all)[number]) => string) => { const m = new Map<string, typeof all>(); for (const r of all) m.set(key(r), [...(m.get(key(r)) ?? []), r]); return [...m].map(([k, rows]) => ({ key: k, ...sum(rows) })).sort((a, b) => b.cost - a.cost); };

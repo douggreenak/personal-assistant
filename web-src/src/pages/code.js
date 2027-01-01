@@ -327,6 +327,38 @@ export default async function code(view) {
   }
 
   // ---- Usage ----
+  /** Token counts typed in by hand (from another device, say): counted in the totals, listed here to change or remove. */
+  function manualCard(changed) {
+    const FIELDS = [['input', 'Input'], ['output', 'Output'], ['cacheRead', 'Cache read'], ['cacheWrite', 'Cache write']];
+    // "1500000", "1,500,000", "1.5M", "200k"; nothing is zero; anything else is NaN
+    const count = (v) => { const m = /^([\d.]+)([kmb]?)$/i.exec(String(v).replace(/[,\s]/g, '')); return !String(v).trim() ? 0 : m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9 }[m[2].toLowerCase()] ?? 1)) : NaN; };
+    const list = h('div', {});
+    const load = async () => { try { const { entries } = await api('/code/usage/manual'); clear(list).append(entries.length ? h('div', { class: 'umanual' }, entries.map(row)) : h('div', { class: 'help' }, 'No entries yet.')); } catch (e) { clear(list).append(h('div', { class: 'err' }, e.message)); } };
+    const after = () => { load(); changed(); };
+    const row = (e) => { const what = `${e.device || 'Entered by hand'}, ${e.day}`;
+      return h('div', { class: 'uentry' }, h('div', { class: 'upic-text' }, h('div', {}, h('b', {}, e.device || 'Entered by hand'), ' ', h('span', { class: 'muted' }, [e.day, e.model].filter(Boolean).join(' · '))),
+        h('div', { class: 'muted s' }, FIELDS.filter(([k]) => e[k]).map(([k, label]) => `${label.toLowerCase()} ${kfmt(e[k])}`).join(' · '))),
+        h('md-icon-button', { 'aria-label': 'Edit entry: ' + what, title: 'Edit', onclick: () => edit(e) }, icon('edit')),
+        h('md-icon-button', { 'aria-label': 'Remove entry: ' + what, title: 'Remove', onclick: async () => { if (!(await confirmDialog('Remove entry', `Remove the usage entered for ${what}?`, 'Remove'))) return; await guarded(() => api('/code/usage/manual/' + e.id, { method: 'DELETE' })); after(); } }, icon('delete'))); };
+    function edit(e) {
+      const now = new Date(); const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const field = (label, value, extra = {}) => h('md-outlined-text-field', { label, value: String(value || ''), ...extra });
+      const day = field('Date', e?.day || today, { type: 'date', max: today }); const device = field('Device or note', e?.device);
+      const models = ['Opus', 'Sonnet', 'Haiku', 'Fable']; if (e?.model && !models.includes(e.model)) models.push(e.model);
+      const model = h('md-outlined-select', { label: 'Model (for the cost)' }, ...models.map((x) => h('md-select-option', { value: x, selected: x === (e?.model || 'Sonnet') || undefined }, h('div', { slot: 'headline' }, x))));
+      const boxes = FIELDS.map(([k, label]) => [k, field(label + ' tokens', e?.[k], { inputmode: 'decimal' })]);
+      const err = h('div', { class: 'err', role: 'alert' });
+      const save = h('md-filled-button', { onclick: async () => {
+        const body = { day: day.value, device: device.value, model: model.value, ...Object.fromEntries(boxes.map(([k, f]) => [k, count(f.value)])) };
+        if (FIELDS.some(([k]) => Number.isNaN(body[k]))) { err.textContent = 'Write token counts as numbers, like 250000, 250k or 1.5M.'; return; }
+        save.disabled = true; try { await api('/code/usage/manual' + (e ? '/' + e.id : ''), { method: e ? 'PATCH' : 'POST', body }); close(); after(); } catch (x) { err.textContent = x.message; save.disabled = false; } } }, 'Save');
+      const { close } = dialog({ title: e ? 'Edit usage' : 'Add usage', content: h('div', { class: 'uform' }, day, device, model, ...boxes.map(([, f]) => f), h('div', { class: 'help' }, 'Write 250000, 250k or 1.5M. If you only know one total, put it under Input.'), err),
+        actions: [h('md-text-button', { onclick: () => close() }, 'Cancel'), save] });
+    }
+    load();
+    return h('div', { class: 'card umanual-card' }, h('h2', {}, icon('edit'), 'Entered by hand', h('span', { class: 'grow' }), h('md-text-button', { onclick: () => edit(null) }, icon('add'), 'Add usage')),
+      h('div', { class: 'help' }, 'Add tokens used somewhere this server cannot see. They count in the totals below.'), list);
+  }
   /** Screenshots of usage on other devices, kept on the server. */
   function picturesCard() {
     const list = h('div', { class: 'upics' }); const input = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-label': 'Choose usage pictures' });
@@ -361,12 +393,12 @@ export default async function code(view) {
       const table = (rows, label) => h('table', { class: 'utable' }, h('thead', {}, h('tr', {}, h('th', {}, label), h('th', {}, 'Tokens'), h('th', {}, 'Cached'), h('th', {}, 'Cost'))), h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, h('td', {}, r.key ?? r.title + ' · ' + r.project + (r.machine ? ' · ' + r.machine : '')), h('td', {}, kfmt(r.tokens ?? (r.input + r.output))), h('td', {}, r.tokens != null ? '' : kfmt(r.cacheRead + r.cacheWrite)), h('td', {}, usd(r.cost)))) : [h('tr', {}, h('td', { colspan: 4, class: 'muted' }, 'Nothing yet.'))]));
       clear(tokBox).append(h('div', { class: 'grid cols-3' }, ['Today', 'Last 7 days', 'All time'].map((l, i) => { const x = [u.today, u.week, u.total][i]; return h('div', { class: 'card ucard' }, h('div', { class: 'muted' }, l), h('div', { class: 'title-l' }, kfmt(x.input + x.output + x.cacheRead + x.cacheWrite) + ' tokens'), h('div', { class: 'muted s' }, tot(x))); })),
         h('div', { class: 'card' }, h('h2', {}, icon('bar_chart'), 'Last 14 days'), h('div', { class: 'chart', role: 'img', 'aria-label': 'Tokens per day' }, u.days.map((d) => h('div', { class: 'col', title: `${d.day}: ${kfmt(d.input + d.output + d.cacheWrite)} tokens (≈${usd(d.cost)})` }, h('div', { class: 'bar', style: `height:${Math.max(2, Math.round(((d.input + d.output + d.cacheWrite) / max) * 100))}%` }), h('div', { class: 'lbl' }, d.day.slice(8))))),
-          h('div', { class: 'help' }, 'Counted from the conversation files of sessions run here, plus any other machine that reports in (each API message once) and saved in the database, so history is kept for all time. Cost is an estimate from list prices — a subscription is not billed per token.')),
+          h('div', { class: 'help' }, 'Counted from the conversation files of sessions run here, plus any other machine that reports in (each API message once), plus what you enter by hand, and saved in the database, so history is kept for all time. Cost is an estimate from list prices — a subscription is not billed per token.')),
         u.total.input + u.total.output + u.total.cacheRead + u.total.cacheWrite ? scale.el : '',
         h('div', { class: 'grid cols-2' }, h('div', { class: 'card' }, h('h2', {}, 'By project'), table(u.byProject, 'Project')), h('div', { class: 'card' }, h('h2', {}, 'By model'), table(u.byModel, 'Model'))),
         ...(u.byMachine && u.byMachine.length > 1 ? [h('div', { class: 'card' }, h('h2', {}, icon('computer'), 'By machine'), table(u.byMachine, 'Machine'), h('div', { class: 'help' }, 'Other computers report their own Claude Code usage with the small script in scripts/claude-usage-report.mjs (see docs/remote-usage.md). Plan limits above already count every device on your account.'))] : []),
         h('div', { class: 'card' }, h('h2', {}, 'Busiest sessions'), table(u.sessions, 'Session'))); };
-    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('speed'), 'Plan limits', h('span', { class: 'grow' }), h('md-text-button', { onclick: () => loadPlan(true) }, icon('refresh'), 'Refresh')), planBox), picturesCard(), tokBox);
+    clear(el).append(h('div', { class: 'card high' }, h('h2', {}, h('md-icon-button', { class: 'code-back-narrow', 'aria-label': 'Back to projects', onclick: () => go('') }, icon('arrow_back')), icon('speed'), 'Plan limits', h('span', { class: 'grow' }), h('md-text-button', { onclick: () => loadPlan(true) }, icon('refresh'), 'Refresh')), planBox), manualCard(() => loadTok()), picturesCard(), tokBox);
     loadPlan(false); loadTok(); tm.push(setInterval(() => { if (!document.hidden) loadTok(); }, 20000));
   }
 

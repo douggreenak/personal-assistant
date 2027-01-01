@@ -1353,6 +1353,10 @@ body.code-page .code-perm .code-perm-btns > .ask-submit { width: auto; align-sel
 .upic-text { flex: 1; min-width: 0; }
 .upic-name { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .upic { gap: 8px; } .upic-thumb { width: 52px; height: 44px; } }
+.umanual { display: flex; flex-direction: column; margin-top: 8px; max-height: 420px; overflow-y: auto; }
+.uentry { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.uentry:last-child { border-bottom: 0; }
+.uform { display: flex; flex-direction: column; gap: 12px; min-width: min(360px, 100%); }
 
 /**
  * Copyright (c) 2014 The xterm.js authors. All rights reserved.

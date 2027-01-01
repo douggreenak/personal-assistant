@@ -9,6 +9,8 @@ import { allowedFile, thumbnail } from './media.ts';
 
 import { addPicture, listPictures, removePicture, PICTURE_MAX } from './usagepics.ts';
 
+import { addManual, editManual, listManual, removeManual } from './usagemanual.ts';
+
 export interface RouteHelpers { json(limit?: number): Promise<Record<string, unknown>>; body(limit: number): Promise<Buffer>; send(status: number, body: unknown): void; raw(data: Buffer, type: string): void; upload(): C.Upload; file(f: { file: string; size: number; type: string }): void }
 
 /** The Code tab's API (everything under /code). Returns false when the path is not one of ours. */
@@ -72,6 +74,9 @@ export async function codeRoutes(ctx: Ctx, path: string, method: string, query: 
     if (path === '/code/usage/pictures' && method === 'GET') return ok({ pictures: listPictures(ctx) });
     if (path === '/code/usage/pictures' && method === 'POST') return ok(addPicture(ctx, await h.body(PICTURE_MAX), query.get('name') ?? 'picture'));
     if ((m = /^\/code\/usage\/pictures\/([\w.-]+)$/.exec(path)) && method === 'DELETE') { removePicture(ctx, m[1]); return ok({ ok: true }); }
+    if (path === '/code/usage/manual' && method === 'GET') return ok({ entries: listManual(ctx) });
+    if (path === '/code/usage/manual' && method === 'POST') return ok(addManual(ctx, await h.json()));
+    if ((m = /^\/code\/usage\/manual\/(\d+)$/.exec(path)) && (method === 'PATCH' || method === 'DELETE')) { if (method === 'PATCH') return ok(editManual(ctx, Number(m[1]), await h.json())); removeManual(ctx, Number(m[1])); return ok({ ok: true }); }
     if (path === '/code/resources' && method === 'GET') return ok(await resources(process.env.ASSISTANT_DATA || '/data', process.env.CODE_ROOT || '/workspace'));
     if (path === '/code/usage/plan' && method === 'GET') { const r = await C.planUsage(ctx, query.get('force') === '1'); return ok(r); }
     if (path === '/code/external' && method === 'GET') return ok({ sessions: (await X.discover(ctx)).map(({ socket, ...e }) => ({ ...e, socketName: socket.split('/').pop() })) });

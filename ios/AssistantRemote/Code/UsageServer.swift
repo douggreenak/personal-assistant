@@ -10,6 +10,8 @@ struct UsageView: View {
     @State private var usage: UsageOverview?
     @State private var days = 14
     @State private var loadingPlan = false
+    @State private var entries: [ManualUsage] = []
+    @State private var editing: ManualUsage?
     @State private var pictures: [UsagePicture] = []
     @State private var picked: [PhotosPickerItem] = []
 
@@ -28,6 +30,18 @@ struct UsageView: View {
                 else { HStack { ProgressView(); Text("Reading Claude Code's /usage…").font(.footnote).foregroundStyle(.secondary) } }
                 Button { Task { await loadPlan(force: true) } } label: { Label("Refresh limits", systemImage: "arrow.clockwise") }.disabled(loadingPlan)
             }
+            Section {
+                ForEach(entries) { e in
+                    Button { editing = e } label: {
+                        VStack(alignment: .leading) {
+                            Text(e.device.isEmpty ? "Entered by hand" : e.device).foregroundStyle(.primary)
+                            Text("\(e.day) · \(e.model) · \(compact(e.input + e.output + e.cacheRead + e.cacheWrite)) tokens").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .swipeActions { Button("Remove", role: .destructive) { Task { await removeEntry(e) } } }
+                }
+                Button { editing = ManualUsage() } label: { Label("Add usage", systemImage: "plus") }
+            } header: { Text("Entered by hand") } footer: { Text("Tokens used somewhere this server can't see. They count in the totals. Tap one to edit it, swipe to remove it.") }
             Section {
                 ForEach(pictures) { p in
                     HStack(spacing: 12) {
@@ -61,6 +75,8 @@ struct UsageView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Text("Done").frame(minWidth: 44, minHeight: 44).contentShape(.rect) } } }
         .task { await loadPlan(force: false) }
         .task { await loadPictures() }
+        .task { await loadEntries() }
+        .sheet(item: $editing) { e in ManualUsageForm(entry: e) { Task { await loadEntries(); await loadUsage() } } }
         .onChange(of: picked) { _, items in Task { await addPictures(items) } }
         .task(id: days) { await loadUsage() }
         .refreshable { await loadUsage() }
@@ -84,6 +100,12 @@ struct UsageView: View {
         guard let api = app.api else { return }
         _ = await app.act("Deleted") { try await api.delete("/code/usage/pictures/\(p.id)") }
         await loadPictures()
+    }
+    func loadEntries() async { if let api = app.api, let l: ManualUsageList = await app.track({ try await api.get("/code/usage/manual") }) { entries = l.entries } }
+    func removeEntry(_ e: ManualUsage) async {
+        guard let api = app.api else { return }
+        _ = await app.act("Removed") { try await api.delete("/code/usage/manual/\(e.id)") }
+        await loadEntries(); await loadUsage()
     }
     func loadUsage() async { if let api = app.api, let u: UsageOverview = await app.track({ try await api.get("/code/usage", ["days": String(days)]) }) { usage = u } }
     func loadPlan(force: Bool) async {
@@ -169,5 +191,58 @@ private struct ResourcesSection: View {
             HStack { Text(label).lineLimit(1); Spacer(); Text(detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary).contentTransition(.numericText()) }
             ProgressView(value: min(100, max(0, percent)), total: 100).tint(percent >= 90 ? .red : percent >= 70 ? .orange : .green)
         }.padding(.vertical, 2)
+    }
+}
+
+/// Add or change one hand-entered usage figure.
+private struct ManualUsageForm: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let entry: ManualUsage
+    let saved: () -> Void
+    @State private var date = Date()
+    @State private var device = ""
+    @State private var model = "Sonnet"
+    @State private var counts = ["", "", "", ""]
+    private static let labels = ["Input", "Output", "Cache read", "Cache write"]
+    private static let day: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("Date", selection: $date, in: ...Date(), displayedComponents: .date)
+                TextField("Device or note", text: $device)
+                Picker("Model (for the cost)", selection: $model) { ForEach(["Opus", "Sonnet", "Haiku", "Fable"], id: \.self) { Text($0) } }
+                Section {
+                    ForEach(0..<4, id: \.self) { i in TextField("\(Self.labels[i]) tokens", text: $counts[i]) }
+                } footer: { Text("Write 250000, 250k or 1.5M. If you only know one total, put it under Input.") }
+            }
+            .navigationTitle(entry.id == 0 ? "Add usage" : "Edit usage").inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } } }
+            }
+        }
+        .onAppear {
+            guard entry.id != 0 else { return }
+            date = Self.day.date(from: entry.day) ?? Date(); device = entry.device; model = entry.model
+            counts = [entry.input, entry.output, entry.cacheRead, entry.cacheWrite].map { $0 == 0 ? "" : String($0) }
+        }
+    }
+    private func count(_ text: String) -> Int? {
+        var s = text.lowercased().filter { $0 != "," && !$0.isWhitespace }
+        if s.isEmpty { return 0 }
+        let scale: Double = s.hasSuffix("k") ? 1e3 : s.hasSuffix("m") ? 1e6 : s.hasSuffix("b") ? 1e9 : 1
+        if scale > 1 { s.removeLast() }
+        guard let n = Double(s), n >= 0, n * scale <= 1e13 else { return nil }
+        return Int((n * scale).rounded())
+    }
+    private func save() async {
+        guard let api = app.api else { return }
+        let n = counts.compactMap(count)
+        guard n.count == 4 else { app.fail("Write token counts as numbers, like 250000, 250k or 1.5M."); return }
+        let body: [String: Any] = ["day": Self.day.string(from: date), "device": device, "model": model, "input": n[0], "output": n[1], "cacheRead": n[2], "cacheWrite": n[3]]
+        let path = entry.id == 0 ? "/code/usage/manual" : "/code/usage/manual/\(entry.id)"
+        if await app.act("Saved", { try await api.post(path, body, method: entry.id == 0 ? "POST" : "PATCH") }) != nil { saved(); dismiss() }
     }
 }

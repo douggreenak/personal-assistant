@@ -231,6 +231,8 @@ struct PlanData: Decodable { var sections: [PlanSection]; var session: String? }
 struct PlanUsage: Decodable { var data: PlanData?; var error: String?; var cached: Bool? }
 struct UsagePicture: Decodable, Identifiable, Hashable { var id: String; var path: String; var name: String; var size: Int; var at: Double }
 struct UsagePictures: Decodable { var pictures: [UsagePicture] }
+struct ManualUsage: Decodable, Identifiable, Hashable { var id = 0; var day = ""; var model = "Sonnet"; var device = ""; var input = 0; var output = 0; var cacheRead = 0; var cacheWrite = 0 }
+struct ManualUsageList: Decodable { var entries: [ManualUsage] }
 struct Resources: Decodable {
     struct CPU: Decodable { var model: String; var threads: Int; var percent: Double; var perCore: [Double]; var load: [Double] }
     struct Memory: Decodable { var total: Double; var available: Double; var swapTotal: Double; var swapFree: Double }

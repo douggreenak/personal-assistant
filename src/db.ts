@@ -140,6 +140,9 @@ ALTER TABLE code_usage ADD COLUMN machine TEXT NOT NULL DEFAULT '';
 `, `
 -- Unused now (it fed an estimate of usage from other computers, since removed). Migrations are applied by position, so it stays.
 CREATE TABLE code_plan_samples (at INTEGER NOT NULL, label TEXT NOT NULL, percent INTEGER NOT NULL, resets TEXT NOT NULL, local_cost REAL NOT NULL, PRIMARY KEY (at, label));
+`, `
+-- Token usage typed in by hand on the Usage page (see src/code/usagemanual.ts).
+CREATE TABLE usage_manual (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0);
 `];
 
 export function openDb(path: string): Db {
